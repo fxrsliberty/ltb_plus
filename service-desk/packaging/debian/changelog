@@ -1,0 +1,348 @@
+ltb-project-service-desk (0.9-1-1) unstable; urgency=low
+
+    * gh#329: Fix bundled dependencies versions
+    * gh#330: Sort items in creation base list
+    * gh#332: Sort list when creation branch is dynamic
+    * gh#333: Use LTB Common 0.8
+    * gh#335: Typo in audit log doc
+    * gh#336: Typo in dn_link doc
+    * gh#338: Add Japanese translation
+    * gh#340: In audit log, done by field is always anonymous for group update actions
+    * gh#341: GHSA-xmc5-9pwf-84w6
+    * gh#343: Set audit_admin in API calls if authentication is enabled
+
+ -- Clement Oudot <clem@ltb-project.org>  Fri, 23 Oct 2026 12:00:00 +0200
+
+ltb-project-service-desk (0.9-1) unstable; urgency=low
+
+    * gh#58: Manage group membership
+    * gh#282: Authentication system
+    * gh#288: implement mandatory attributes at backend side
+    * gh#304: Please fix typo
+    * gh#305: debian package set incorrect cache permissions
+    * gh#307: Choose branch when creating a new entry
+    * gh#308: Fixing debug log level
+    * gh#309: Fixing debug log level
+    * gh#310: Option to choose in which branch we can create the user account
+    * gh#313: Problem with multi tenancy in Docker image
+    * gh#315: Page for group membership management
+    * gh#316: Page for groups membership management
+    * gh#318: Fix typo in installation.rst
+    * gh#319: Idle accounts list with ActiveDirectory
+    * gh#320: Change type of macro generated attributes
+    * gh#321: Rely on attributes map for last authentication attribute
+    * gh#323: Upgrade to LTB Common 0.7
+    * gh#324: Errors should be displayed on current page
+    * gh#325: Create a dedicated error page, and display some errors on current page
+    * gh#326: Use new logo and background
+    * gh#327: Authentication system
+    * gh#328: Use new LTB design
+
+ -- Clement Oudot <clem@ltb-project.org>  Fri, 17 Jul 2026 12:00:00 +0200
+
+ltb-project-service-desk (0.8-1) unstable; urgency=low
+
+    * gh#214: Optimize the ldap search accounts request
+    * gh#219: Improve hooks management
+    * gh#249: Update repository deb822 format
+    * gh#251: Samba mode
+    * gh#253: Define mandatory attributes
+    * gh#267: use ltb-common 0.6.2
+    * gh#268: optimize LDAP functions (#214)
+    * gh#269: update doc with deb822 repository format (#249)
+    * gh#270: add samba mode (#251)
+    * gh#271: Append hook before and after password check process
+    * gh#272: Delete hook is missing at the begining of documentation page
+    * gh#273: fix missing delete hook in the list in documentation (#272)
+    * gh#274: 219 improve hooks management
+    * gh#275: no log at all with $debug=false
+    * gh#276: display error logs even when $debug=false (#275)
+    * gh#277: Display pwdHistory in pretty way
+    * gh#280: fix convert_ldap_date and convert_ad_date functions deprecated warnings (#112)
+    * gh#281: Add dashboard "all users"
+    * gh#283: Local file inclusion via "page" GET param
+    * gh#284: clean all the warnings display in debug mode
+    * gh#285: remove multiple warnings in logs (#284)
+    * gh#286: Check page and api endpoint parameters
+    * gh#287: add a type rendering for password history (#277)
+    * gh#290: defined mandatory attributes (#253)
+    * gh#291: some attributes are emptied when updating an entry
+    * gh#292: fix empty attributes when updating (#291)
+    * gh#293: Add Japanese translation
+    * gh#294: Add dashboard to list all users
+    * gh#295: Tooltips for attributes
+    * gh#296: Tooltips for attributes
+    * gh#297: Syntax checker for attribute edition
+    * gh#298: Patterns
+    * gh#299: Create hook not able to update DN
+    * gh#300: Update dn in create hook
+    * gh#301: Rename hook not able to update DN
+    * gh#302: Rename hook can now change RDN and parent
+
+ -- Clement Oudot <clem@ltb-project.org>  Fri, 09 Jan 2026 12:00:00 +0200
+
+ltb-project-service-desk (0.7.1-1) unstable; urgency=low
+
+    * gh#248: Documentation for admin notify by mail feature
+    * gh#250: For attributes of type "list" or "static_list", key is displayed instead value
+    * gh#252: In create mode, a list with empty value still tries to add attribute
+    * gh#254: Waiting on search without results
+    * gh#255: Update, rename and delete buttons are visible even if features are disabled
+    * gh#256: Display ppolicy "onerror" does not work
+    * gh#257: Variable $pwd_no_special_at_ends is not initialized in config file
+    * gh#258: Audit logs menu disappears when all Dashboards options are disabled
+    * gh#259: 250 fix list value display
+    * gh#260: refactor get_config_js function
+    * gh#261: refactor get_config_js function (#260)
+    * gh#262: Update to ltb-common 0.6.1
+    * gh#263: attributes_static_list and attributes_list are not documented
+    * gh#264: add documentation for attributes_list and attributes_static_list (#263)
+
+ -- Clement Oudot <clem@ltb-project.org>  Tue, 16 Sep 2025 12:00:00 +0200
+
+ltb-project-service-desk (0.7-1) unstable; urgency=low
+
+    * gh#28: Add a page to edit user attributes
+    * gh#35: Ability to add new users
+    * gh#122: Problem sorting bytes columns in dashboards
+    * gh#196: Button to refresh the display page
+    * gh#205: Use date_specifiers to display date in audit page
+    * gh#206: Add a specific error when password check fails because password is wrong
+    * gh#207: Add a spinner to wait for datatables loading
+    * gh#211: HTML response may be too large/long to generate - implement server-side pagination
+    * gh#212: Update entry
+    * gh#213: Factorize function to sort attribute values
+    * gh#215: Adding password check error message
+    * gh#216: Customized templates
+    * gh#220: Norwegian translation
+    * gh#221: Reorder lang files
+    * gh#222: Spinner to wait for dataTable loading
+    * gh#223: Design: do not use tables when not needed
+    * gh#224: Use sortEntry method
+    * gh#225: Account creation
+    * gh#226: Manage pagination
+    * gh#227: Customized templates
+    * gh#228: In audit page, do not allow to view entry if it does not exist
+    * gh#230: Inject configuration variables in templates
+    * gh#231: Add configuration for favicon
+    * gh#232: error when computing ad_date type in value_editor.tpl
+    * gh#233: fix empty values for ad_date (#232)
+    * gh#234: Using date_specifiers for date column in audit dashboard
+    * gh#235: Inject configuration variables in templates
+    * gh#236: Favicon configuration
+    * gh#237: Add action button to refresh entry display
+    * gh#238: Use bootstrap grid/flex to replace table in update page
+    * gh#239: Improve the dn_list editor
+    * gh#240: Fix index management for status attributes
+    * gh#241: In audit page, do not link to entry if it does not exist
+    * gh#242: Search API results don't match with attribute list in display template
+    * gh#243: Configuration for dn list editor
+    * gh#244: sorting does not work any more in Datatables
+    * gh#245: fix datatables sorting + enable sorting for mailquota by default (#244)
+
+ -- Clement Oudot <clem@ltb-project.org>  Tue, 02 Sep 2025 12:00:00 +0200
+
+ltb-project-service-desk (0.6.2-1) unstable; urgency=low
+
+    * gh#209: Use ltb-common 0.5.0
+    * gh#210: Search not working with PHP 7.4
+    * gh#217: Admin notification does not replace {dn}
+    * gh#218: Admin notification does not replace dn
+
+ -- Clement Oudot <clem@ltb-project.org>  Mon, 31 Mar 2025 12:00:00 +0200
+
+ltb-project-service-desk (0.6.1-1) unstable; urgency=low
+
+    * gh#193: Docker image not available for 0.6
+    * gh#194: Wrong display when no expiration date on an AD account
+    * gh#195: Disable button displayed even if use_disableaccount is false
+    * gh#197: Manage Active Directory special values for accountExpires
+    * gh#198: AD reset at next connection is not displayed in account status
+    * gh#199: Packages requires PHP 8.1
+    * gh#200: Fix bad condition for posthookenableresult
+    * gh#201: Use ltb-common 0.4.1
+    * gh#202: Upgrade Docker image
+    * gh#203: Unable to empty validity dates
+    * gh#204: Manage empty values for start date and end date
+
+ -- Clement Oudot <clem@ltb-project.org>  Tue, 31 Dec 2024 12:00:00 +0200
+
+ltb-project-service-desk (0.6-1) unstable; urgency=low
+
+    * gh#52: LTB Service Desk Active Directory Support
+    * gh#53: Display pwdPolicySubentry
+    * gh#57: Add new password policy items from Behera draft 10
+    * gh#74: Avoid browsers prompting for storing new password
+    * gh#83: Set autocomplete properties for password fields
+    * gh#91: Add service-desk dependencies in documentation
+    * gh#97: update authTimestamp to pwdLastSuccess
+    * gh#103: Configure last auth attribute
+    * gh#104: Enable phpunit in CI
+    * gh#106: Constant FILTER_SANITIZE_STRING is deprecated
+    * gh#107: Replace deprecated FILTER_SANITIZE_STRING constant
+    * gh#109: fix Error while searching for multiple entries with smarty 4.3.4 (#108)
+    * gh#110: Display localized time
+    * gh#111: add an option for defining the timezone (#110)
+    * gh#115: Update doc to be consistent with main LTB project doc
+    * gh#116: Document required installation step for smarty3
+    * gh#117: Displayed message if wrong a password is tested is not really explicit
+    * gh#118: use new ltb-ldap v0.2
+    * gh#119: Display password policy when changing password
+    * gh#123: Configure which colums should not be sorted
+    * gh#124: Add allowed_lang configuration parameter
+    * gh#125: Possibility to block an account (different that locking)
+    * gh#126: Check password in history of old passwords
+    * gh#127: Add a comment on an action in audit log
+    * gh#128: Display audit log
+    * gh#129: Update bootstrap library
+    * gh#130: Update bootstrap library
+    * gh#132: Print buttons
+    * gh#133: Add options to hide lock panel and expired panel
+    * gh#134: Display pwdpolicysubentry
+    * gh#135: Options to show/hide lock and expire panels
+    * gh#136: Use LTB LDAP v0.2
+    * gh#137: #124: Adding allowed_lang configuration.
+    * gh#138: Remove duplicate detectLanguage code
+    * gh#139:  Strategy for composer dependencies
+    * gh#140: Added modal functionality to insert comment to audit logs when un/locking account.
+    * gh#141: RPM spec file cleanup
+    * gh#142: deb cleanup
+    * gh#143: add .gitignore in conf directory
+    * gh#144: make all search functions to use a scope
+    * gh#145: use new method get_first_value from ltb-ldap project
+    * gh#146: use new method get_first_value from ltb-ldap project (#145)
+    * gh#147: update ltb-ldap library name to ltb-common
+    * gh#148: update ltb-ldap library name to ltb-common (#147)
+    * gh#149: make all search functions to use a scope (#144)
+    * gh#150: Update ltb-common version to v0.4.0
+    * gh#151: #112: Fixing deprecated error messages by upgrading to smarty4.
+    * gh#153: add .gitignore in conf directory (#143)
+    * gh#154: Manage composer.lock and composer update (#139)
+    * gh#155: 141 rpm spec file cleanup
+    * gh#156: Active Directory support
+    * gh#157: Added functionality to display audit logs
+    * gh#158: Update to smarty4
+    * gh#159: remove verbose smarty messages
+    * gh#160: remove verbose smarty logs, unless smarty_debug == true (#159)
+    * gh#161: deb cleanup (#142)
+    * gh#162: Password reset checks pwdHistory
+    * gh#163: Update doc for Nginx
+    * gh#164: use local password policy feature from ltb-common (#119)
+    * gh#165: use new page_size parameter from ltb-common
+    * gh#166: Use page size parameter from ltb-common (#165)
+    * gh#167: Check target entry DN against LDAP configured filter
+    * gh#168: Add hooks for other actions than password modification
+    * gh#169: Block account
+    * gh#170: Remove obsolete code
+    * gh#171: Append option to sort login history in descending order
+    * gh#172: Possibility to edit account/password validity dates
+    * gh#173: Add new password policy items from behera draft 10
+    * gh#174: Check DN is matching configured search parameters before allowing any action on it
+    * gh#175: Hooks for other actions than password modification
+    * gh#176: Use ltb-common for detect language functionnality
+    * gh#177: add comments in all menus (#127)
+    * gh#179: remove numerous warnings
+    * gh#180: remove multiple warnings (#179)
+    * gh#181: add "sort" param for sorting LDAP multivalued attributes (#171)
+    * gh#183: Restore print buttons
+    * gh#184: Fatal error when wrong base DN configured
+    * gh#185: Missing message for pwdlastsuccess attribute
+    * gh#186: Use correct last auth attribute
+    * gh#187: Error when enabling/disabling/locking/unlocking account is not shown
+    * gh#189: 187 show error when disabling account
+    * gh#190: Possibility to edit account validity dates
+
+ -- Clement Oudot <clem@ltb-project.org>  Mon, 02 Dec 2024 12:00:00 +0200
+
+ltb-project-service-desk (0.5.1-1) unstable; urgency=low
+
+    * gh#92: Message override broken in 0.5
+    * gh#94: Missing replacement for lang value (issue #92)
+    * gh#95: Some documentation improvements
+    * gh#96: Add source IP in audit
+    * gh#98: Add IP in audit
+    * gh#99: Provide result codes for lock/unlock account actions
+
+ -- Clement Oudot <clem@ltb-project.org>  Wed, 17 May 2023 12:00:00 +0200
+
+ltb-project-service-desk (0.5-1) unstable; urgency=low
+
+    * gh#45: Do not enable lockout feature if no ppolicy associated to account or ppolicy has pwdLockout value to FALSE
+    * gh#47: Don't lock account until a valid ppolicy with pwdLockout=TRUE is associated (#45)
+    * gh#49: Timestamp value displayer
+    * gh#51: Displaying Items Manager & Secretary
+    * gh#54: Add prehook
+    * gh#55: Function ldap_sort is deprecated in PHP8+
+    * gh#56: Split debug and debug_smarty
+    * gh#60: PHP Fatal error:  Uncaught TypeError: Cannot access offset of type string on string
+    * gh#61: Check that values is an array before parsing it
+    * gh#62: Provide CSS map files for minified version
+    * gh#63: Smarty debug
+    * gh#64: CSS map files and bootstrap 3.4.1
+    * gh#65: Update Docker image with PHP 8.1 and Smarty 4
+    * gh#69: Ltb ldap integration providing ldapSort support for php >= 8
+    * gh#70: Factorize search
+    * gh#71: Send a mail to user after password reset
+    * gh#72: Log who has done the action (audit trail)
+    * gh#73: Send a mail to administrator
+    * gh#75: Append an option to enable/disable "Force user to reset its password at next login" button
+    * gh#77: Run composer when building distribution archive
+    * gh#79: Disable reset choice button
+    * gh#81: Update general-parameters.rst
+    * gh#82: Notify user and administrators by mail when password is changed
+    * gh#84: Display DN links
+    * gh#85: Displayer for address
+    * gh#86: Force line return for long values
+    * gh#88: Force line break
+    * gh#89: Address displayer
+    * gh#90: Prehook feature
+
+ -- Clement Oudot <clem@ltb-project.org>  Mon, 24 Apr 2023 12:00:00 +0200
+
+ltb-project-service-desk (0.4-1) unstable; urgency=low
+
+    * gh#19: Display expiration date
+    * gh#20: fix(undefined)
+    * gh#22: Configure cache dir and template cache dir
+    * gh#26: Remove datepicker
+    * gh#27: Display expiration date
+    * gh#30: Move cache dirs in /var
+    * gh#31: Docker Container
+    * gh#36: feat(docker)
+    * gh#37: Dashboard to list locked accounts
+    * gh#38: Dashboard page for locked accounts
+    * gh#39: Dashboard expired passwords
+    * gh#40: Dashboard will expire passwords
+    * gh#42: Dashboard idle accounts
+    * gh#44: Multi tenancy
+
+ -- Clement Oudot <clem@ltb-project.org>  Mon, 17 May 2021 12:00:00 +0200
+
+ltb-project-service-desk (0.3-1) unstable; urgency=low
+
+    * Bug #15: Handle the case where pwdAccountLockedTime is set but pwdLockoutDuration is not set or is equal to 0
+    * Feature #16: Possibility to lock an account
+    * Feature #17: Allow the Smarty path to be set in conf.inc.local.php
+
+ -- Clement Oudot <clem@ltb-project.org>  Mon, 29 Jun 2020 11:00:00 +0200
+
+ltb-project-service-desk (0.2-2) unstable; urgency=low
+
+    * Bug #13: Syntax error in resetpassword.php
+
+ -- Clement Oudot <clem@ltb-project.org>  Tue, 19 May 2020 09:00:00 +0200
+
+ltb-project-service-desk (0.2-1) unstable; urgency=low
+
+    * Bug #5: Password is marked as expired if policy do not set pwdMaxAge
+    * Bug #7: The pwdReset radio button is not checked by default
+    * Feature #9: PostHook
+    * Feature #10: Viewer for quota attributes
+
+ -- Clement Oudot <clem@ltb-project.org>  Fri, 15 May 2020 23:00:00 +0200
+
+ltb-project-service-desk (0.1-1) unstable; urgency=low
+
+    * First release
+
+ -- Clement Oudot <clem@ltb-project.org>  Mon, 30 Mar 2020 12:00:00 +0200

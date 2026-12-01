@@ -1,0 +1,11 @@
+# Service Desk audit log: monthly, kept 13 months, compressed (install as /etc/logrotate.d/service-desk)
+/var/log/service-desk/*.log {
+    monthly
+    rotate 13
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 www-data adm
+    su www-data adm
+}
