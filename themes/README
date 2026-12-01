@@ -1,0 +1,5 @@
+Themes: a folder with one theme.css, loaded after the applications' own CSS on every page
+(ltb-toolbox-install.sh --theme NAME, NAME = a folder here, or --theme DIR).
+  green  the applications' own look (the default)
+  blue   navy background, grey accents
+Images are taken from the applications (/ltb-static/images/...); a theme may override any Bootstrap class.

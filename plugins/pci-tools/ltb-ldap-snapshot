@@ -1,0 +1,52 @@
+#!/bin/bash
+# ltb-ldap-snapshot -- versioned directory backups in a local git repository.
+#
+#   ltb-ldap-snapshot "why"        slapcat cn=config (config.ldif) and the data (data.ldif) and commit them,
+#                                      message "why (by <operator>)"; nothing is committed when nothing changed
+#   ltb-ldap-snapshot log [n]      the last n snapshots (default 15)
+#   ltb-ldap-snapshot diff [A [B]] what changed between two snapshots (default: the last one and now)
+#
+# The data is the directory named by BASE in /etc/ltb-toolbox/toolbox.conf (slapcat -b BASE).
+# Repository: /root/backups/ldap-git, root only (0700); an existing repository is kept and used. It holds
+# password hashes: never add a remote, never push. Restore: see /root/backups/ldap-git/README.
+set -euo pipefail
+R=/root/backups/ldap-git
+[ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+BASE=$(sed -n "s/^BASE='\{0,1\}\([^']*\)'\{0,1\}$/\1/p" /etc/ltb-toolbox/toolbox.conf 2>/dev/null | head -1)
+[ -n "$BASE" ] || { echo "no BASE in /etc/ltb-toolbox/toolbox.conf: install the LDAP ToolBox first" >&2; exit 1; }
+umask 077
+by="${SUDO_USER:-root}"
+init() {
+  [ -d "$R/.git" ] && return
+  mkdir -p "$R"; chmod 0700 "$R"; git -C "$R" init -q
+  git -C "$R" config user.name "$(hostname -s) ldap snapshot"; git -C "$R" config user.email "root@$(hostname -f)"
+  cat > "$R/README" <<'EOR'
+Directory snapshots (ltb-ldap-snapshot). Root only -- holds password hashes. NEVER add a remote or push.
+config.ldif = slapcat -n 0 (cn=config: schema, overlays, access rules); data.ldif = slapcat -b <base> (the entries;
+base = BASE in /etc/ltb-toolbox/toolbox.conf).
+See what changed:   ltb-ldap-snapshot diff <commit> [<commit>]   (or git -C /root/backups/ldap-git log -p)
+Put one value back: git -C /root/backups/ldap-git show <commit>:config.ldif | less  -> copy the old value into
+                    an ldapmodify (replace/add/delete) and apply with -Y EXTERNAL -H ldapi:/// ; then snapshot again.
+Whole restore:      git show <commit>:data.ldif > /root/restore.ldif; systemctl stop slapd; move the database
+                    directory aside; slapadd -b <base> -l /root/restore.ldif; chown -R openldap: <database directory>;
+                    systemctl start slapd (config the same way with slapadd -n 0 into an emptied /etc/ldap/slapd.d)
+                    -- by hand, after a go.
+EOR
+  git -C "$R" add README; git -C "$R" commit -q -m "repository created (by $by)"
+}
+data() { slapcat -o ldif-wrap=no -b "$BASE"; }
+case "${1:-}" in
+  log)  init; git -C "$R" log --format='%h  %ad  %s' --date=format:'%F %H:%M' -n "${2:-15}" ;;
+  diff) init; a="${2:-HEAD}"
+        if [ -n "${3:-}" ]; then git -C "$R" diff --stat "$a" "$3"; git -C "$R" diff "$a" "$3" -- config.ldif data.ldif | grep -vE '^(\+|-)(userPassword|pwdHistory)::? ' || true
+        else t=$(mktemp -d); slapcat -o ldif-wrap=no -n 0 > "$t/config.ldif"; data > "$t/data.ldif"
+             for f in config.ldif data.ldif; do git -C "$R" show "$a:$f" | diff -u --label "$f ($a)" --label "$f (now)" - "$t/$f" | grep -vE '^(\+|-)(userPassword|pwdHistory)::? ' || true; done; rm -rf "$t"; fi ;;
+  ""|-h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)    init; msg="$1"
+        slapcat -o ldif-wrap=no -n 0 > "$R/config.ldif.tmp" && mv "$R/config.ldif.tmp" "$R/config.ldif"
+        data > "$R/data.ldif.tmp" && mv "$R/data.ldif.tmp" "$R/data.ldif"
+        git -C "$R" add config.ldif data.ldif
+        if git -C "$R" diff --cached --quiet; then echo "no change since $(git -C "$R" log -1 --format='%h %s')"
+        else git -C "$R" commit -q -m "$msg (by $by)"; echo "snapshot $(git -C "$R" log -1 --format='%h') -- $(git -C "$R" show --stat --format= HEAD | tail -1)"
+             logger -t ltb-ldap-snapshot -- "snapshot $(git -C "$R" log -1 --format=%h): $msg (by $by)"; fi ;;
+esac

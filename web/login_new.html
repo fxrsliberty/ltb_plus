@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LDAP ToolBox first-time setup</title>
+<link rel="stylesheet" href="/ltb-static/vendor/bootstrap/css/bootstrap.min.css">
+<link rel="stylesheet" href="/ltb-static/vendor/font-awesome/css/all.min.css">
+<link rel="stylesheet" href="/ltb-static/css/service-desk.css">
+<link rel="icon" href="/ltb-static/images/ltb_sd_icon.png">
+</head>
+<body>
+<div class="container" style="max-width:32rem">
+  <div class="text-center"><img src="/ltb-static/images/ltb_sd_logo.png" alt="LDAP Tool Box" class="logo img-fluid" style="max-height:100px"></div>
+  <form method="post" action="/sso/setup.php" class="card mb-3 shadow card-success" autocomplete="off"><div class="card-body">
+    <div class="alert alert-info text-center fs-5">First-time setup</div>
+    <p class="small text-body-secondary">Create the first administrator. You need the one-time setup code from the server:
+      <code>sudo cat /etc/ltb-toolbox/setup-code</code></p>
+    <div class="alert alert-danger py-2 d-none" id="err"></div>
+    <div class="alert alert-secondary py-2 d-none" id="closed">Setup is closed: an administrator exists, or the code was used or has expired. Sign in, or run <code>sudo ltb-toolbox-admin</code> on the server.</div>
+    <div id="fields">
+      <div class="input-group mb-2"><span class="input-group-text"><i class="fa fa-fw fa-key"></i></span>
+        <input class="form-control" name="code" placeholder="Setup code" required></div>
+      <div class="input-group mb-2"><span class="input-group-text"><i class="fa fa-fw fa-user"></i></span>
+        <input class="form-control" name="name" placeholder="Administrator username (lowercase)" pattern="[a-z][a-z0-9._\-]*" required></div>
+      <div class="input-group mb-2"><span class="input-group-text"><i class="fa fa-fw fa-lock"></i></span>
+        <input class="form-control" name="password" type="password" placeholder="Password (12 or more characters)" minlength="12" autocomplete="new-password" required></div>
+      <div class="input-group mb-3"><span class="input-group-text"><i class="fa fa-fw fa-lock"></i></span>
+        <input class="form-control" name="password2" type="password" placeholder="Password again" minlength="12" autocomplete="new-password" required></div>
+      <div class="form-text mb-2">At least 12 characters, with 3 of: upper case, lower case, digits, symbols.
+        No part of the username, and not a common word or pattern.</div>
+      <button class="btn btn-success w-100" type="submit"><i class="fa fa-fw fa-user-shield"></i> Create administrator</button>
+    </div>
+    <p class="small mt-3 mb-0"><a href="/sso/login.html">Back to sign-in</a></p>
+  </div></form>
+</div>
+<script>
+  var msgs = { code: "Wrong setup code.", name: "Username: lowercase letters, digits, dot, dash, underscore.", differ: "The passwords differ.",
+               short: "The password needs 12 or more characters.", create: "The administrator could not be created.",
+               password: "The directory refused this password. Use 12 or more characters with 3 of: upper case, lower case, digits, symbols; no part of the username; not a common word or pattern.", group: "The administrator could not be added to the groups.",
+               directory: "The directory cannot be reached.", full: "No free number left for new users." };
+  var e = new URLSearchParams(location.search).get("error");
+  if (e && msgs[e]) { var d = document.getElementById("err"); d.textContent = msgs[e]; d.classList.remove("d-none"); }
+  fetch("/sso/setup.php?status").then(function (r) { return r.json(); }).then(function (s) {
+    if (!s.open) { document.getElementById("closed").classList.remove("d-none"); document.getElementById("fields").classList.add("d-none"); }
+  }).catch(function () {});
+</script>
+</body></html>

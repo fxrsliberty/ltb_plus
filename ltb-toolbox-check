@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""ltb-toolbox-check: is the directory still in step after changes made outside Service Desk
+(for example in Apache Directory Studio)? Run as root on the server.
+
+  ltb-toolbox-check            report only
+  ltb-toolbox-check --repair   also repair what has one right answer (the nightly timer runs this)
+
+Repaired (with --repair):
+  - Linux group lists: in a group that is both a membership group and a Linux group, memberUid follows
+    member (member is the source: change members, the Linux list follows)
+  - departments: departmentNumber on each person follows their department group memberships
+  - counters: a counter below the highest number in use in its block is raised (never lowered)
+Reported only (a person decides):
+  - half-disabled accounts: permanently locked but not in the disabled-accounts group, or the reverse
+  - numbers used twice, people or groups outside their number block, people without a Linux login
+Exit status: 0 in step (after repairs), 1 something is reported, 2 could not run.
+"""
+import os, subprocess, sys
+
+CONF = "/etc/ltb-toolbox/toolbox.conf"
+FOREVER = "000001010000Z"
+REPAIR = "--repair" in sys.argv[1:]
+if any(a in ("-h", "--help") for a in sys.argv[1:]):
+    print(__doc__.strip()); sys.exit(0)
+if os.geteuid() != 0:
+    print("ltb-toolbox-check: run as root", file=sys.stderr); sys.exit(2)
+
+conf = {}
+try:
+    for line in open(CONF):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1); conf[k] = v.strip().strip("'")
+except OSError:
+    print("ltb-toolbox-check: no %s (run ltb-toolbox-install.sh first)" % CONF, file=sys.stderr); sys.exit(2)
+c = lambda k, d="": conf.get(k, d)
+BASE = c("BASE")
+
+# directory access: local root over ldapi when the directory is here, else the bind account
+LOCAL = ["-Q", "-Y", "EXTERNAL", "-H", "ldapi:///"]
+REMOTE = ["-x", "-H", c("LDAP_URL"), "-D", c("BIND_DN"), "-y", "/etc/ltb-toolbox/bind.pw"]
+def works(w):
+    r = subprocess.run(["ldapsearch", "-LLL"] + w + ["-b", BASE, "-s", "base", "dn"], capture_output=True, text=True)
+    return r.returncode == 0 and r.stdout.startswith("dn:")
+W = LOCAL if works(LOCAL) else REMOTE
+if not works(W):
+    print("ltb-toolbox-check: cannot read the directory", file=sys.stderr); sys.exit(2)
+
+def search(base, flt, attrs, scope="sub"):
+    r = subprocess.run(["ldapsearch", "-LLL", "-o", "ldif-wrap=no"] + W + ["-b", base, "-s", scope, flt] + attrs,
+                       capture_output=True, text=True)
+    out = []
+    for block in r.stdout.strip().split("\n\n"):
+        if not block.startswith("dn: "): continue
+        lines = block.split("\n"); e = {"dn": lines[0][4:]}
+        for l in lines[1:]:
+            if ": " in l and not l.startswith(" "):
+                k, v = l.split(": ", 1); e.setdefault(k.lower(), []).append(v)
+        out.append(e)
+    return out
+
+reported, repaired, failed = [], [], []
+def modify(dn, changes, what):
+    """changes: list of (op, attr, [values])"""
+    ldif = "dn: %s\nchangetype: modify\n" % dn + "".join(
+        "%s: %s\n%s-\n" % (op, a, "".join("%s: %s\n" % (a, v) for v in vals)) for op, a, vals in changes)
+    r = subprocess.run(["ldapmodify"] + W, input=ldif, capture_output=True, text=True)
+    (repaired if r.returncode == 0 else failed).append(what if r.returncode == 0 else "%s (%s)" % (what, r.stderr.strip()[:120]))
+def norm(dn): return ",".join(p.strip() for p in dn.lower().split(","))
+
+people = search(BASE, "(|(objectClass=inetOrgPerson)(objectClass=posixAccount))", ["uid", "uidNumber", "pwdAccountLockedTime", "departmentNumber", "objectClass", "createTimestamp"])
+uid_of = {norm(p["dn"]): p["uid"][0] for p in people if "uid" in p and "posixaccount" in [o.lower() for o in p.get("objectclass", [])]}
+groups = search(BASE, "(|(objectClass=groupOfMembers)(objectClass=groupOfNames)(objectClass=posixGroup))", ["cn", "member", "memberUid", "gidNumber", "objectClass", "createTimestamp"])
+
+# 1. Linux group lists follow member
+for g in groups:
+    oc = [o.lower() for o in g.get("objectclass", [])]
+    if "posixgroup" not in oc or not ({"groupofmembers", "groupofnames"} & set(oc)): continue
+    want = {uid_of[norm(m)] for m in g.get("member", []) if norm(m) in uid_of}
+    have = set(g.get("memberuid", []))
+    add, rem = sorted(want - have), sorted(have - want)
+    if add or rem:
+        what = "%s: Linux list %s%s" % (g["dn"], ("+" + ",".join(add)) if add else "", (" -" + ",".join(rem)) if rem else "")
+        if REPAIR: modify(g["dn"], ([("add", "memberUid", add)] if add else []) + ([("delete", "memberUid", rem)] if rem else []), what)
+        else: reported.append(what)
+
+# 2. departments follow department group membership
+dept = c("DEPT_BASE")
+if dept:
+    dgroups = [g for g in groups if norm(g["dn"]).endswith("," + norm(dept))]
+    names = {g["cn"][0].lower() for g in dgroups}
+    want = {}
+    for g in dgroups:
+        for m in g.get("member", []): want.setdefault(norm(m), set()).add(g["cn"][0])
+    for p in people:
+        have = set(p.get("departmentnumber", [])); should = want.get(norm(p["dn"]), set())
+        add = sorted(should - have); rem = sorted(v for v in have - should if v.lower() in names)
+        if add or rem:
+            what = "%s: departments %s%s" % (p["dn"], ("+" + ",".join(add)) if add else "", (" -" + ",".join(rem)) if rem else "")
+            if REPAIR: modify(p["dn"], ([("add", "departmentNumber", add)] if add else []) + ([("delete", "departmentNumber", rem)] if rem else []), what)
+            else: reported.append(what)
+
+# branches a plugin manages (its hook says which): their accounts' permanent locks are the plugin's, and
+# their numbers are not given out by the counters (duplicates are still reported)
+skip = []
+hooks = "/usr/local/lib/ltb-toolbox/hooks/check-skip-branches.d"
+for h in sorted(os.listdir(hooks)) if os.path.isdir(hooks) else []:
+    f = os.path.join(hooks, h)
+    if os.access(f, os.X_OK):
+        r = subprocess.run([f], capture_output=True, text=True)
+        skip += [norm(b) for b in r.stdout.splitlines() if b.strip()]
+def skipped(dn): return any(norm(dn).endswith("," + b) for b in skip)
+
+# 3. half-disabled accounts (reported only)
+dis = c("DISABLED_GROUP")
+if dis:
+    members = {norm(m) for g in groups if norm(g["dn"]) == norm(dis) for m in g.get("member", [])}
+    for p in people:
+        if skipped(p["dn"]): continue
+        locked = FOREVER in p.get("pwdaccountlockedtime", [])
+        inside = norm(p["dn"]) in members
+        if locked and not inside: reported.append("%s: permanently locked but not in %s (disabled? then add it; else unlock)" % (p["dn"], dis))
+        if inside and not locked: reported.append("%s: in %s but not locked (still able to sign in)" % (p["dn"], dis))
+
+# 4. numbers: blocks, duplicates, counters
+blocks = {"users": (int(c("UID_MIN", 0)), int(c("UID_MAX", 0))), "groups": (int(c("GID_MIN", 0)), int(c("GID_MAX", 0))),
+          "services": (int(c("SVC_MIN", 0)), int(c("SVC_MAX", 0)))}
+seen = {}
+for p in people:
+    for n in p.get("uidnumber", []): seen.setdefault(("uidNumber", n), []).append(p["dn"])
+for g in groups:
+    for n in g.get("gidnumber", []): seen.setdefault(("gidNumber", n), []).append(g["dn"])
+# numbers given out before the counters existed (an existing directory's own history) are not "outside the
+# block": only entries created since the counters were set up are held to the blocks
+since = ""
+if c("NUMBERING_BASE"):
+    nbe = search(c("NUMBERING_BASE"), "(objectClass=*)", ["createTimestamp"], scope="base")
+    since = (nbe[0].get("createtimestamp", [""])[0] if nbe else "")
+def newer(e): return not since or e.get("createtimestamp", [""])[0] >= since
+for (a, n), dns in sorted(seen.items()):
+    if len(dns) > 1: reported.append("%s %s used %d times: %s" % (a, n, len(dns), "; ".join(dns)))
+ub = c("USER_BASE")
+for p in people:
+    if ub and norm(p["dn"]).endswith("," + norm(ub)):
+        lo, hi = blocks["users"]
+        if "uidnumber" not in p: reported.append("%s: no Linux login" % p["dn"])
+        elif lo and newer(p) and not lo <= int(p["uidnumber"][0]) <= hi: reported.append("%s: uidNumber %s outside the users block %d-%d" % (p["dn"], p["uidnumber"][0], lo, hi))
+lo, hi = blocks["groups"]
+for g in groups:
+    if lo and "gidnumber" in g and newer(g) and not lo <= int(g["gidnumber"][0]) <= hi:
+        reported.append("%s: gidNumber %s outside the group block %d-%d" % (g["dn"], g["gidnumber"][0], lo, hi))
+nb = c("NUMBERING_BASE")
+if nb:
+    for name, attr in (("users", "uidnumber"), ("groups", "gidnumber"), ("services", "uidnumber")):
+        lo, hi = blocks[name]
+        if not lo: continue
+        counter = search("cn=%s,%s" % (name, nb), "(objectClass=*)", [attr], scope="base")
+        if not counter: reported.append("counter cn=%s,%s missing" % (name, nb)); continue
+        last = int(counter[0].get(attr, ["0"])[0])
+        used = [int(n) for (a, n), dns in seen.items() if a.lower() == attr and lo <= int(n) <= hi and not all(skipped(d) for d in dns)]
+        top = max(used) if used else lo - 1
+        if top > last:
+            what = "counter %s: %d -> %d (a higher number is in use)" % (name, last, top)
+            if REPAIR: modify("cn=%s,%s" % (name, nb), [("delete", attr, [str(last)]), ("add", attr, [str(top)])], what)
+            else: reported.append(what)
+
+for r in repaired: print("repaired: " + r)
+for f in failed: print("NOT repaired: " + f)
+for r in reported: print("check: " + r)
+if not (repaired or failed or reported): print("in step")
+sys.exit(1 if (reported or failed) else 0)

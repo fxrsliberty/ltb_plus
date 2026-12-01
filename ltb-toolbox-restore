@@ -1,0 +1,102 @@
+#!/bin/bash
+# ltb-toolbox-restore: put a directory back from an ltb-toolbox-backup folder.
+#
+#   ltb-toolbox-restore <backup folder> [--with-settings] [--yes]
+#   ltb-toolbox-restore --list [--dir DIR]      the backups in DIR (default /var/backups/ltb-toolbox)
+#
+# 1. checks the folder's SHA256SUMS;
+# 2. test-loads configuration and data into a scratch copy (the live directory is untouched; any
+#    error stops here with nothing changed);
+# 3. asks for 'yes' (or --yes), stops slapd, keeps the current directory in
+#    /root/backups/ldap/pre-restore-<stamp>, loads the backup, starts slapd and compares entry counts;
+#    any failure puts the kept directory back.
+# --with-settings also puts back /etc/ltb-toolbox, Service Desk's settings.json, /etc/ldap/tls and
+# /etc/default/slapd from the backup. Database folders come from the backup's configuration, so a
+# backup can be restored onto a freshly built server (ltb-toolbox-newdir.sh + installer) of the same base.
+set -uo pipefail
+DIR=/var/backups/ltb-toolbox; SRC=""; YES=0; SETTINGS=0
+LIST=0
+for a in "$@"; do [ "$a" = --list ] && LIST=1; done
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) DIR="$2"; shift 2 ;;
+    --list) shift ;;
+    --yes) YES=1; shift ;; --with-settings) SETTINGS=1; shift ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;; *) SRC="$1"; shift ;;
+  esac
+done
+if [ $LIST = 1 ]; then
+  ls -1d "$DIR"/[0-9]*-[0-9]* 2>/dev/null | while read -r d; do printf "%s  %s\n" "$d" "$(grep '^database' "$d/MANIFEST" 2>/dev/null | awk -F'|' '{printf "%s(%s entries) ", $2, $4}')"; done
+  exit 0
+fi
+die() { echo "ltb-toolbox-restore: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+[ -n "$SRC" ] && [ -d "$SRC" ] || die "give a backup folder (ltb-toolbox-restore --list)"
+SRC=$(cd "$SRC" && pwd)
+(cd "$SRC" && sha256sum -c --quiet SHA256SUMS) || die "checksums do not match: the backup is damaged"
+[ -f "$SRC/config.ldif.gz" ] || die "no config.ldif.gz in $SRC"
+mapfile -t DBS < <(grep '^database ' "$SRC/MANIFEST" | sed 's/^database //')
+[ ${#DBS[@]} -gt 0 ] || die "no databases listed in $SRC/MANIFEST"
+echo "backup $SRC ($(sed -n 's/^date //p' "$SRC/MANIFEST") from $(sed -n 's/^host //p' "$SRC/MANIFEST"))"
+for d in "${DBS[@]}"; do IFS='|' read -r n suffix dbdir entries <<< "$d"; echo "  database $n $suffix: $entries entries"; done
+
+W=/root/tmp/ltb-restore; rm -rf "$W"; install -d -m 700 "$W/cfg"
+zcat "$SRC/config.ldif.gz" > "$W/config.ldif"
+slapadd -n0 -F "$W/cfg" -l "$W/config.ldif" >/dev/null 2>"$W/err0" || { tail -3 "$W/err0"; die "the backup's configuration does not load (nothing changed)"; }
+for d in "${DBS[@]}"; do
+  IFS='|' read -r n suffix dbdir entries <<< "$d"
+  install -d -m 700 "$W/data$n"
+  f=$(grep -l "^olcDbDirectory: $dbdir$" "$W/cfg/cn=config/"olcDatabase=*.ldif | head -1)
+  [ -n "$f" ] || die "database $n: $dbdir not in the backup's configuration"
+  sed -i "s#^olcDbDirectory: .*#olcDbDirectory: $W/data$n#" "$f"
+done
+for d in "${DBS[@]}"; do
+  IFS='|' read -r n suffix dbdir entries <<< "$d"
+  zcat "$SRC/db-$n.ldif.gz" > "$W/db$n.ldif"
+  slapadd -n "$n" -F "$W/cfg" -q -l "$W/db$n.ldif" >/dev/null 2>"$W/err$n" || { tail -3 "$W/err$n"; die "database $n does not load (nothing changed)"; }
+  got=$(slapcat -n "$n" -F "$W/cfg" 2>/dev/null | grep -c '^dn:')
+  [ "$got" = "$entries" ] || die "database $n: $got entries after the test load, the backup says $entries (nothing changed)"
+done
+echo "test load: OK -- the live directory is untouched so far"
+if [ $YES = 0 ]; then
+  [ -r /dev/tty ] || die "no terminal to confirm: add --yes"
+  read -rp "Replace the live directory with this backup? Type yes: " a < /dev/tty; [ "$a" = yes ] || { rm -rf "$W"; echo "nothing changed"; exit 0; }
+fi
+
+B=/root/backups/ldap/pre-restore-$(date +%Y%m%d%H%M%S); install -d -m 700 "$B"
+CFG=/etc/ldap/slapd.d
+rollback() {
+  echo " ROLLING BACK: $1"; systemctl stop slapd
+  rm -rf "$CFG"; cp -a "$B/slapd.d" "$CFG"
+  for d in "${DBS[@]}"; do IFS='|' read -r n suffix dbdir entries <<< "$d"; rm -rf "$dbdir"; [ -d "$B/data$n" ] && cp -a "$B/data$n" "$dbdir"; done
+  systemctl start slapd; sleep 2; echo " slapd after rollback: $(systemctl is-active slapd)"; exit 1
+}
+t0=$(date +%s)
+systemctl stop slapd || die "could not stop slapd"
+cp -a "$CFG" "$B/slapd.d"
+for d in "${DBS[@]}"; do IFS='|' read -r n suffix dbdir entries <<< "$d"; [ -d "$dbdir" ] && cp -a "$dbdir" "$B/data$n"; done
+rm -rf "$CFG"; install -d -o openldap -g openldap -m 750 "$CFG"
+slapadd -n0 -F "$CFG" -l "$W/config.ldif" >/dev/null 2>"$W/swap0" || rollback "configuration load"
+for d in "${DBS[@]}"; do
+  IFS='|' read -r n suffix dbdir entries <<< "$d"
+  install -d -o openldap -g openldap -m 750 "$dbdir"; find "$dbdir" -mindepth 1 -maxdepth 1 -name '*.mdb' -delete
+  slapadd -n "$n" -F "$CFG" -q -l "$W/db$n.ldif" >/dev/null 2>"$W/swap$n" || rollback "database $n load"
+done
+chown -R openldap:openldap "$CFG"; for d in "${DBS[@]}"; do IFS='|' read -r n suffix dbdir entries <<< "$d"; chown -R openldap:openldap "$dbdir"; done
+if [ $SETTINGS = 1 ] && [ -f "$SRC/settings.tar.gz" ]; then
+  tar czf "$B/settings-before.tar.gz" -C / etc/ltb-toolbox var/lib/service-desk/settings.json etc/ldap/tls etc/default/slapd 2>/dev/null
+  tar xzf "$SRC/settings.tar.gz" -C / || rollback "settings"
+fi
+systemctl start slapd; sleep 2
+[ "$(systemctl is-active slapd)" = active ] || rollback "slapd did not start"
+for d in "${DBS[@]}"; do
+  IFS='|' read -r n suffix dbdir entries <<< "$d"
+  got=$(ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b "$suffix" dn 2>/dev/null | grep -c '^dn:')
+  [ "$got" = "$entries" ] || rollback "database $n: $got entries after the restore, expected $entries"
+done
+rm -rf "$W"
+logger -t ltb-toolbox-restore "restored $SRC (previous directory kept in $B)"
+echo "restored: slapd stopped for $(( $(date +%s) - t0 )) s; previous directory kept in $B"
+if [ $SETTINGS = 1 ]; then echo "settings put back from the backup -- restart the web server: systemctl restart php*-fpm apache2"; fi
+exit 0

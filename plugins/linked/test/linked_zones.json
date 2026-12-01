@@ -1,0 +1,6 @@
+[
+  {"name": "adm", "label": "ADM", "source": "cn=admins,ou=groups,dc=example,dc=com", "suffix": ".adm",
+   "branch": "ou=users,ou=adm,dc=example,dc=com", "group": "cn=adm-admins,ou=groups,ou=adm,dc=example,dc=com", "uid_offset": 3000000},
+  {"name": "vpn", "label": "VPN", "source": "cn=admins,ou=groups,dc=example,dc=com", "suffix": ".vpn",
+   "branch": "ou=users,ou=vpn,dc=example,dc=com", "group": "cn=vpn-admins,ou=groups,ou=vpn,dc=example,dc=com", "uid_offset": 4000000}
+]

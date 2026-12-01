@@ -1,0 +1,164 @@
+#!/bin/bash
+# ltb-toolbox-admin: create the first LDAP ToolBox administrator (run as root on the server).
+#
+#   ltb-toolbox-admin                      asks for a username and a password (twice, 12+ characters)
+#   ltb-toolbox-admin --name NAME [--password-file FILE]   without questions (installer, automation)
+#   ltb-toolbox-admin --recover            break-glass: allowed even when an administrator exists
+#   ltb-toolbox-admin --temporary --name NAME   a throwaway administrator for tests (e.g. zz.rehearsal on a copy
+#                                          whose people's passwords are unknown): allowed when administrators
+#                                          exist, marked "temporary" in its description, with a random one-time
+#                                          password shown ONCE on this terminal (stored nowhere else)
+#   ltb-toolbox-admin remove NAME          deletes a temporary administrator again: out of every group, its
+#                                          linked accounts (plugins' admin-removed hooks) and the entry; refused
+#                                          for anyone not marked temporary (people are removed in Service Desk)
+#
+# Creates the person in the users branch with a Linux login (next number in the people block, staff as
+# primary group, /home/<name>), adds them to staff and to the admin group, and prints the sign-in address.
+# One-time: refuses when the admin group already has a member (more administrators are added in Service
+# Desk), unless --recover. An existing person is only added to the groups; their password is kept.
+set -uo pipefail
+CONF=/etc/ltb-toolbox/toolbox.conf
+die() { echo "ltb-toolbox-admin: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+[ -r "$CONF" ] || die "no $CONF: run ltb-toolbox-install.sh first"
+# shellcheck disable=SC1090
+. "$CONF"
+NAME=""; PWF=""; RECOVER=0; TEMP=0; REMOVE=""
+TEMPDESC="temporary LDAP ToolBox administrator (remove: ltb-toolbox-admin remove"
+[ "${1:-}" = remove ] && { REMOVE="${2:-}"; [ -n "$REMOVE" ] || die "usage: ltb-toolbox-admin remove NAME"; shift 2; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) NAME="$2"; shift 2 ;; --password-file) PWF="$2"; shift 2 ;; --recover) RECOVER=1; shift ;;
+    --temporary) TEMP=1; RECOVER=1; shift ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;; *) die "unknown option $1" ;;
+  esac
+done
+
+# directory access: local root over ldapi when the directory is here, else the bind account
+if ldapwhoami -Q -Y EXTERNAL -H ldapi:/// >/dev/null 2>&1 && [ "$(ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b "$BASE" -s base dn 2>/dev/null | grep -c ^dn:)" = 1 ]; then
+  W=(-Q -Y EXTERNAL -H ldapi:///)
+else
+  W=(-x -H "$LDAP_URL" -D "$BIND_DN" -y /etc/ltb-toolbox/bind.pw)
+fi
+q() { ldapsearch -LLL -o ldif-wrap=no "${W[@]}" "$@" 2>/dev/null; }
+m() { ldapmodify "${W[@]}" >/dev/null; }
+
+# a temporary administrator's one-time password: random, every character class
+temp_password() {
+  local p
+  while :; do p=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)-$(head -c 3 /dev/urandom | od -An -tu1 | tr -dc 0-9 | head -c 3)Aa
+    [[ "$p" =~ [a-z] && "$p" =~ [A-Z] && "$p" =~ [0-9] ]] && break; done
+  printf %s "$p"
+}
+
+# remove a temporary administrator
+if [ -n "$REMOVE" ]; then
+  echo "$REMOVE" | grep -qE '^[a-z][a-z0-9._-]*$' || die "username: lowercase letters, digits, dot, dash, underscore"
+  DN=$(q -b "$USER_BASE" "(uid=$REMOVE)" dn | sed -n 's/^dn: //p')
+  [ -n "$DN" ] || die "$REMOVE: not found in $USER_BASE"
+  [ "$(echo "$DN" | grep -c .)" = 1 ] || die "$REMOVE: found more than once"
+  q -b "$DN" -s base description | grep -qF "description: $TEMPDESC" || die "$DN is not a temporary administrator: refused (remove people in Service Desk)"
+  # plugins first (e.g. its linked accounts), while the entry still exists
+  for h in /usr/local/lib/ltb-toolbox/hooks/admin-removed.d/*; do [ -x "$h" ] && "$h" "$DN"; done
+  for g in $(q -b "$BASE" "(|(member=$DN)(uniqueMember=$DN)(memberUid=$REMOVE))" dn | sed -n 's/^dn: //p'); do
+    {
+      printf 'dn: %s
+changetype: modify
+' "$g"; sep=""
+      q -b "$g" -s base "(member=$DN)" dn | grep -q ^dn: && { printf 'delete: member
+member: %s
+' "$DN"; sep="-\n"; }
+      q -b "$g" -s base "(uniqueMember=$DN)" dn | grep -q ^dn: && { printf -- "${sep}delete: uniqueMember\nuniqueMember: %s\n" "$DN"; sep="-\n"; }
+      q -b "$g" -s base "(memberUid=$REMOVE)" dn | grep -q ^dn: && printf -- "${sep}delete: memberUid\nmemberUid: %s\n" "$REMOVE"
+    } | m && echo "taken out of $g" || { echo "FAILED: could not take $DN out of $g"; gfail=1; }
+  done
+  [ "${gfail:-0}" = 0 ] || die "$DN not deleted: it is still in a group (see above)"
+  ldapdelete "${W[@]}" "$DN" >/dev/null 2>&1 && echo "deleted $DN" || die "could not delete $DN"
+  exit 0
+fi
+
+admins=$(q -b "$ADMIN_GROUP" -s base member | sed -n 's/^member: //p')
+if [ -n "$admins" ] && [ $RECOVER = 0 ]; then
+  echo "An administrator already exists:"; echo "$admins" | sed 's/^/  /'
+  echo "Add more administrators in Service Desk (add the person to $ADMIN_GROUP), or use --recover."
+  exit 1
+fi
+
+if [ -z "$NAME" ]; then
+  [ -r /dev/tty ] || die "no terminal: use --name NAME --password-file FILE"
+  read -rp "Administrator username (lowercase, e.g. jsmith): " NAME < /dev/tty
+fi
+echo "$NAME" | grep -qE '^[a-z][a-z0-9._-]*$' || die "username: lowercase letters, digits, dot, dash, underscore"
+# the people branch's own naming: cn=<login> where its people are named so (e.g. INT), else uid=<login>
+RDN=$(q -b "$USER_BASE" -s one "(uid=*)" dn | sed -n 's/^dn: \([A-Za-z]*\)=.*/\1/p' | head -1 | tr A-Z a-z)
+[ "$RDN" = cn ] || RDN=uid
+DN="$RDN=$NAME,$USER_BASE"
+[ $TEMP = 1 ] && q -b "$USER_BASE" "(uid=$NAME)" dn | grep -q ^dn: && die "$NAME exists already: a temporary administrator needs a new name"
+
+if q -b "$DN" -s base dn | grep -q ^dn:; then
+  echo "$DN exists: password kept, adding it to the groups"
+else
+  if [ $TEMP = 1 ]; then
+    PW=$(temp_password)
+  elif [ -n "$PWF" ]; then PW="$(tr -d '\n' < "$PWF")"
+  else
+    [ -r /dev/tty ] || die "no terminal for the password: use --password-file FILE"
+    echo "Password rules: 12 or more characters, 3 of upper case / lower case / digits / symbols, no part of the username, not a common word."
+    read -rsp "Password for $NAME: " PW < /dev/tty; echo
+    read -rsp "Again: " PW2 < /dev/tty; echo
+    [ "$PW" = "$PW2" ] || die "passwords differ"; unset PW2
+  fi
+  [ ${#PW} -ge 12 ] || die "password: at least 12 characters"
+  # next number from the high-water counter (never given out twice); atomic, retried when raced
+  next_uid=""; cdn="cn=users,${NUMBERING_BASE:-}"
+  for try in $(seq 1 20); do
+    last=$(q -b "$cdn" -s base uidNumber | sed -n 's/^uidNumber: //p')
+    high=$(q -b "$BASE" "(uidNumber=*)" uidNumber | awk -v lo="$UID_MIN" -v hi="$UID_MAX" '$1=="uidNumber:"{if($2>=lo && $2<=hi && $2>x)x=$2}END{print (x<lo?lo-1:x)}')
+    n=$(( (${last:-0} > high ? ${last:-0} : high) + 1 )); [ "$n" -le "$UID_MAX" ] || die "no free number left in the users block"
+    if [ -z "$last" ]; then next_uid=$n; break; fi
+    printf 'dn: %s\nchangetype: modify\ndelete: uidNumber\nuidNumber: %s\n-\nadd: uidNumber\nuidNumber: %s\n' "$cdn" "$last" "$n" | m 2>/dev/null && { next_uid=$n; break; }
+    sleep 0.2
+  done
+  [ -n "$next_uid" ] || die "could not take a number from the counter"
+  gid=$(q -b "$STAFF_GROUP" -s base gidNumber | sed -n 's/^gidNumber: //p')
+  {
+    desc="LDAP ToolBox administrator"; [ $TEMP = 1 ] && desc="$TEMPDESC $NAME)"
+    printf 'dn: %s\nchangetype: add\nobjectClass: inetOrgPerson\nuid: %s\ncn: %s\nsn: %s\ndescription: %s\n' "$DN" "$NAME" "$NAME" "$NAME" "$desc"
+    [ -n "$gid" ] && printf 'objectClass: posixAccount\nobjectClass: shadowAccount\nuidNumber: %s\ngidNumber: %s\nhomeDirectory: /home/%s\nloginShell: /bin/bash\n' "$next_uid" "$gid" "$NAME"
+  } | m || die "could not create $DN"
+  # the directory hashes the password itself (password modify operation): never sent as an attribute
+  # set as the service account, not as local root: root is never quality-checked by the password policy
+  # a temporary administrator's random password may still be refused by the directory's rules now and then (e.g. it
+  # happens to hold a piece of the name): a new one is drawn, up to 5 tries, before giving up
+  tries=0; set_ok=0
+  while :; do
+    tries=$((tries+1))
+    if ldappasswd -x -H "$LDAP_URL" -D "$BIND_DN" -y /etc/ltb-toolbox/bind.pw -T <(printf %s "$PW") "$DN" >/dev/null 2>&1; then set_ok=1; break; fi
+    [ $TEMP = 1 ] && [ $tries -lt 5 ] || break
+    PW=$(temp_password)
+  done
+  if [ $set_ok = 0 ]; then
+    ldapdelete "${W[@]}" "$DN" >/dev/null 2>&1          # no half-made administrator left behind
+    [ $TEMP = 1 ] && die "the directory refused $tries random passwords in a row: check its password policy (ppm settings, dictionary)"
+    die "the directory refused this password: use 12 or more characters with 3 of upper case, lower case, digits, symbols; no part of the username; not a common word or pattern"
+  fi
+  echo "created $DN${gid:+ (Linux login uid $next_uid, group $(echo "$STAFF_GROUP" | sed 's/^[^=]*=\([^,]*\),.*/\1/'))}"
+  if [ $TEMP = 1 ]; then
+    echo "One-time password for $NAME (shown only now, stored nowhere; remove it with: ltb-toolbox-admin remove $NAME):"
+    echo; echo "    $PW"; echo
+  fi
+  unset PW
+fi
+
+for g in "$STAFF_GROUP" "$ADMIN_GROUP"; do
+  [ -n "$g" ] || continue
+  q -b "$g" -s base "(member=$DN)" dn | grep -q ^dn: && continue
+  {
+    printf 'dn: %s\nchangetype: modify\nadd: member\nmember: %s\n' "$g" "$DN"
+    q -b "$g" -s base "(objectClass=posixGroup)" dn | grep -q ^dn: && printf -- '-\nadd: memberUid\nmemberUid: %s\n' "$NAME"
+  } | m && echo "added to $g"
+done
+# plugins that act on a new administrator (e.g. accounts made for admins): their hooks, with the DN
+for h in /usr/local/lib/ltb-toolbox/hooks/admin-added.d/*; do [ -x "$h" ] && "$h" "$DN"; done
+echo
+echo "Sign in at https://$SERVER_NAME/ as $NAME"

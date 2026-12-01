@@ -1,0 +1,54 @@
+#!/bin/bash
+# ltb-toolbox-backup: save the directory (data and configuration) and the LDAP ToolBox settings.
+#
+#   ltb-toolbox-backup [--keep DAYS] [--dir DIR]     (root; the nightly timer runs it with the defaults)
+#
+# Writes DIR/<YYYYmmdd-HHMMSS>/ (default DIR /var/backups/ltb-toolbox, root only):
+#   config.ldif.gz        cn=config (slapcat -n0): schema, modules, overlays, access rules
+#   db-<n>.ldif.gz        each database with data (slapcat -n <n>), operational attributes included
+#   settings.tar.gz       /etc/ltb-toolbox, /var/lib/service-desk/settings.json, /etc/ldap/tls,
+#                         /etc/default/slapd (the restore puts them back only when asked)
+#   MANIFEST              host, date, databases (number, suffix, directory, entries), schema list
+#   SHA256SUMS            checksums of the files above
+# Backups older than --keep days (default 14) are removed. A backup that fails half way is removed and
+# the command exits 1, so the nightly timer shows it as failed. Restore with ltb-toolbox-restore.
+set -uo pipefail
+KEEP=14; DIR=/var/backups/ltb-toolbox
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --keep) KEEP="$2"; shift 2 ;; --dir) DIR="$2"; shift 2 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;; *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+done
+die() { echo "ltb-toolbox-backup: $*" >&2; [ -n "${OUT:-}" ] && rm -rf "$OUT"; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+[[ "$KEEP" =~ ^[0-9]{1,4}$ ]] || die "--keep: a number of days"
+Q="ldapsearch -Q -LLL -o ldif-wrap=no -Y EXTERNAL -H ldapi:///"
+$Q -b cn=config -s base dn >/dev/null 2>&1 || die "no local OpenLDAP (cn=config over ldapi as root)"
+
+umask 077; install -d -m 700 "$DIR"
+OUT="$DIR/$(date +%Y%m%d-%H%M%S)"; install -d -m 700 "$OUT"
+slapcat -n0 -o ldif-wrap=no 2>"$OUT/err" | gzip -9 > "$OUT/config.ldif.gz" || die "slapcat -n0 failed: $(tail -1 "$OUT/err")"
+{
+  echo "host $(hostname -f)"; echo "date $(date -Is)"; echo "slapd $(slapd -VV 2>&1 | head -1 | sed 's/.*slapd //; s/ .*//')"
+  echo "schema $($Q -b cn=schema,cn=config -s one cn | sed -n 's/^cn: //p' | tr '\n' ' ')"
+} > "$OUT/MANIFEST"
+n_db=0
+while IFS='|' read -r n suffix dbdir; do
+  [ -n "$n" ] || continue
+  slapcat -n "$n" -o ldif-wrap=no 2>"$OUT/err" | gzip -9 > "$OUT/db-$n.ldif.gz" || die "slapcat -n $n failed: $(tail -1 "$OUT/err")"
+  entries=$(zcat "$OUT/db-$n.ldif.gz" | grep -c '^dn:')
+  echo "database $n|$suffix|$dbdir|$entries" >> "$OUT/MANIFEST"; n_db=$((n_db + 1))
+done < <($Q -b cn=config "(&(olcSuffix=*)(olcDbDirectory=*))" olcDatabase olcSuffix olcDbDirectory \
+  | awk 'function out(){ if (n!="") print n"|"s"|"d; n=""; s=""; d="" }
+         /^dn: /{out()} /^olcDatabase: /{n=$2; sub(/^\{/,"",n); sub(/\}.*/,"",n)}
+         /^olcSuffix: /{s=substr($0,12)} /^olcDbDirectory: /{d=substr($0,17)} END{out()}')
+[ "$n_db" -gt 0 ] || die "no databases found"
+files=(); for f in /etc/ltb-toolbox /var/lib/service-desk/settings.json /etc/ldap/tls /etc/default/slapd; do [ -e "$f" ] && files+=("${f#/}"); done
+[ ${#files[@]} -gt 0 ] && { tar czf "$OUT/settings.tar.gz" -C / "${files[@]}" 2>"$OUT/err" || die "settings archive failed: $(tail -1 "$OUT/err")"; }
+rm -f "$OUT/err"
+(cd "$OUT" && sha256sum -- *.gz MANIFEST > SHA256SUMS)
+# retention: whole backup folders only, by their own name (date), never anything else in DIR
+find "$DIR" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9]{8}-[0-9]{6}' -mtime +"$KEEP" -exec rm -rf {} + 2>/dev/null
+logger -t ltb-toolbox-backup "backup $OUT ($n_db database(s))"
+echo "backup $OUT: $(grep '^database' "$OUT/MANIFEST" | awk -F'|' '{s+=$4} END{print s+0}') entries in $n_db database(s), $(du -sh "$OUT" | cut -f1)"

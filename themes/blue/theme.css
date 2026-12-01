@@ -1,0 +1,37 @@
+/* blue -- navy background with grey accents over the LTB pattern tile, for every page of the LDAP ToolBox
+   (Service Desk, Self Service Password, White Pages, landing and sign-in pages). Installed with
+   ltb-toolbox-install.sh --theme blue; served at /theme/theme.css after the applications' own CSS. */
+:root { --blue-accent: #3f4650; --blue-accent-hover: #5b6470; --blue-navy: #0b1f3a; --blue-navy-2: #16325c; --blue-navy-3: #24477a; }
+
+/* Background: navy instead of the package's green gradients (pattern tile kept) */
+html, body {
+  background-color: var(--blue-navy) !important;
+  background-image: url(/ltb-static/images/ltb_tile_1080p.svg),
+    radial-gradient(at 74.1% 25.6%, var(--blue-navy-3) 0px, transparent 50%),
+    radial-gradient(at 3.3% 2.1%, var(--blue-navy-2) 0px, transparent 50%),
+    radial-gradient(at 38.6% 58.9%, var(--blue-navy-2) 0px, transparent 50%),
+    radial-gradient(at 78.7% 85.1%, var(--blue-navy) 0px, transparent 50%),
+    radial-gradient(at 3.6% 98.3%, #050f1f 0px, transparent 50%) !important;
+}
+
+/* Grey accents */
+nav.navbar, .navbar.bg-light, .navbar.bg-body-tertiary, .navbar.bg-primary { background-color: var(--blue-accent) !important; }
+nav.navbar .navbar-brand, nav.navbar .nav-link, nav.navbar .navbar-text, nav.navbar a { color: #ffffff !important; }
+nav.navbar .nav-link:hover, nav.navbar a:hover { color: #d9dde3 !important; }
+/* Dropdown menus (e.g. Dashboards) sit inside the navbar but on a white panel: keep their text dark */
+nav.navbar .dropdown-menu a.dropdown-item { color: #1d2430 !important; }
+nav.navbar .dropdown-menu a.dropdown-item:hover, nav.navbar .dropdown-menu a.dropdown-item:focus { color: var(--blue-navy-2) !important; background-color: #e9ecef; }
+.navbar-toggler { border-color: #d9dde3; }
+.navbar-toggler-icon { filter: invert(1); }
+.text-bg-secondary, .card-header.text-bg-secondary { background-color: var(--blue-accent) !important; color: #ffffff !important; }
+.btn-success, .btn-primary { background-color: var(--blue-accent); border-color: var(--blue-accent); color: #ffffff; }
+.btn-success:hover, .btn-success:focus, .btn-success:active,
+.btn-primary:hover, .btn-primary:focus, .btn-primary:active { background-color: var(--blue-accent-hover) !important; border-color: var(--blue-accent-hover) !important; }
+.btn-outline-success { color: var(--blue-accent); border-color: var(--blue-accent); }
+.btn-outline-success:hover { background-color: var(--blue-accent); border-color: var(--blue-accent); color: #ffffff; }
+a { color: var(--blue-navy-2); }
+/* the landing and sign-in pages (cards on the background) */
+.card { background-color: rgba(255,255,255,0.95); }
+.alert-success { background-color: #e9ecef; border-color: #d9dde3; color: #1d2430; }
+.btn-outline-primary { color: var(--blue-navy-2); border-color: var(--blue-navy-2); }
+.btn-outline-primary:hover { background-color: var(--blue-navy-2); border-color: var(--blue-navy-2); color: #ffffff; }

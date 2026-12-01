@@ -1,0 +1,62 @@
+#!/usr/bin/python3 -I
+"""ltb-svcpasswd -- set or rotate a service account's password (PCI DSS 8.6.2 / 8.6.3).
+
+  ltb-svcpasswd NAME
+
+Run as root on the LDAP server. NAME is an account directly in a service-account branch (the branch of
+Service Desk's own account, BIND_DN in /etc/ltb-toolbox/toolbox.conf, or SERVICE_BASES in
+/etc/ltb-toolbox/pci-tools.conf), found by cn or uid, e.g. svcbackup. Generates a 32-character random
+password, sets it (ldapi:/// SASL EXTERNAL), and prints it ONCE to this terminal for the account's owner --
+hand it over out of band, never put it in a script or a ticket. Nothing else stores it. Logged (without the
+value) with logger -t ltb-svcpasswd. Used for the first password after Add Account and for every rotation.
+"""
+import os
+import re
+import secrets
+import string
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/ltb-toolbox/plugins/pci-tools")
+from pci_conf import ENV, settings  # noqa: E402
+
+ALPHABET = string.ascii_letters + string.digits + "-_.:+=@%"
+
+
+def die(msg):
+    print("ltb-svcpasswd: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def main():
+    if os.geteuid() != 0:
+        die("run as root on the LDAP server")
+    if len(sys.argv) != 2 or not re.match(r"^[A-Za-z][A-Za-z0-9._-]{1,63}$", sys.argv[1]):
+        die("usage: ltb-svcpasswd NAME   (e.g. svcbackup)")
+    name = sys.argv[1]
+    c = settings()
+    found = []
+    for b in c["service_bases"]:
+        r = subprocess.run(["ldapsearch", "-LLL", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-o", "ldif-wrap=no",
+                            "-b", b, "-s", "one", "(|(cn=%s)(uid=%s))" % (name, name), "dn"], capture_output=True, text=True, env=ENV)
+        found += [l[4:] for l in r.stdout.splitlines() if l.startswith("dn: ")]
+    if len(found) != 1:
+        die("%s: %s" % (name, "not found in a service-account branch (%s)" % "; ".join(c["service_bases"]) if not found else "found more than once: " + ", ".join(found)))
+    dn = found[0]
+    # the password policy may ask for every character class: draw until each is there
+    while True:
+        pw = "".join(secrets.choice(ALPHABET) for _ in range(32))
+        if all(any(ch in s for ch in pw) for s in (string.ascii_lowercase, string.ascii_uppercase, string.digits, "-_.:+=@%")):
+            break
+    r = subprocess.run(["ldappasswd", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-T", "/dev/stdin", dn],
+                       input=pw, capture_output=True, text=True, env=ENV)
+    if r.returncode != 0:
+        die("ldappasswd failed for %s: %s" % (dn, r.stderr.strip()))
+    subprocess.run(["logger", "-t", "ltb-svcpasswd", "password set for %s by %s" % (dn, os.environ.get("SUDO_USER", "root"))], env=ENV)
+    print("Password set for %s" % dn)
+    print("Give it to the owner out of band; it is not stored anywhere and is shown only now:\n")
+    print("    " + pw + "\n")
+
+
+if __name__ == "__main__":
+    main()

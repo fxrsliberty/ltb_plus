@@ -1,0 +1,99 @@
+#!/usr/bin/python3 -I
+"""ltb-svcaccount-review -- service account review report (PCI DSS 7.2.5.1 / 8.6.3).
+
+  ltb-svcaccount-review [--max-age DAYS]     (default 365)
+
+Run as root on the LDAP server. Lists every account directly in the service-account branches (the branch of
+Service Desk's own account, BIND_DN in /etc/ltb-toolbox/toolbox.conf, or SERVICE_BASES in
+/etc/ltb-toolbox/pci-tools.conf) with its owner (manager), purpose (description), created date, last password
+change and last use (pwdLastSuccess, recorded by slapd's last-bind tracking, at most hourly), and flags:
+  NO-OWNER      no owner recorded (manager; seeAlso on accounts whose object class has no manager)
+  OWNER-GONE    the owner is missing or disabled (in the disabled-accounts group, DISABLED_GROUP)
+  NO-PURPOSE    no description
+  NO-PASSWORD   never had a password set (can't bind)
+  OLD-PASSWORD  password older than --max-age days
+  LOGIN-CAPABLE has posixAccount (could log into hosts through sssd, PCI 8.6.1)
+  UNUSED        no bind for more than --max-age days (only once tracking is older than that)
+Exit 1 if anything is flagged. Read-only.
+"""
+import datetime
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/ltb-toolbox/plugins/pci-tools")
+from pci_conf import ENV, settings  # noqa: E402
+
+
+def search(base, scope, flt, attrs):
+    r = subprocess.run(["ldapsearch", "-LLL", "-Q", "-Y", "EXTERNAL", "-H", "ldapi:///", "-o", "ldif-wrap=no",
+                        "-b", base, "-s", scope, flt] + attrs, capture_output=True, text=True, env=ENV)
+    entries, cur = [], None
+    for line in r.stdout.splitlines():
+        if line.startswith("dn: "):
+            cur = {"dn": line[4:]}
+            entries.append(cur)
+        elif cur is not None and ": " in line:
+            k, v = line.split(": ", 1)
+            cur.setdefault(k.lower().rstrip(":"), []).append(v)
+    return entries
+
+
+def gtime(v):
+    try:
+        return datetime.datetime.strptime(v[:14], "%Y%m%d%H%M%S")
+    except (ValueError, TypeError):
+        return None
+
+
+def main():
+    max_age = 365
+    if "--max-age" in sys.argv:
+        max_age = int(sys.argv[sys.argv.index("--max-age") + 1])
+    c = settings()
+    if not c["service_bases"]:
+        raise SystemExit("no service-account branch: BIND_DN missing in toolbox.conf and no SERVICE_BASES")
+    disabled = set()
+    if c.get("DISABLED_GROUP"):
+        for g in search(c["DISABLED_GROUP"], "base", "(objectClass=*)", ["member"]):
+            disabled = {m.lower().replace(", ", ",") for m in g.get("member", [])}
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    flagged = 0
+    for base in c["service_bases"]:
+        print("== %s" % base)
+        for e in search(base, "one", "(!(objectClass=organizationalUnit))",
+                        ["cn", "uid", "objectClass", "description", "manager", "seeAlso", "createTimestamp", "pwdChangedTime", "pwdLastSuccess", "userPassword"]):
+            flags = []
+            owner = (e.get("manager") or e.get("seealso") or [""])[0]
+            if not owner:
+                flags.append("NO-OWNER")
+            elif not search(owner, "base", "(objectClass=*)", ["1.1"]) or owner.lower().replace(", ", ",") in disabled:
+                flags.append("OWNER-GONE")
+            if not e.get("description"):
+                flags.append("NO-PURPOSE")
+            pc = gtime((e.get("pwdchangedtime") or [None])[0])
+            if not e.get("userpassword"):
+                flags.append("NO-PASSWORD")
+            elif pc and (now - pc).days > max_age:
+                flags.append("OLD-PASSWORD")
+            if "posixaccount" in [x.lower() for x in e.get("objectclass", [])]:
+                flags.append("LOGIN-CAPABLE")
+            ct = gtime((e.get("createtimestamp") or [None])[0])
+            lu = gtime((e.get("pwdlastsuccess") or [None])[0])
+            if lu and (now - lu).days > max_age:
+                flags.append("UNUSED")
+            flagged += bool(flags)
+            name = (e.get("uid") or e.get("cn") or ["?"])[0]
+            print("  %-16s owner %-22s created %s  password %s  last used %s  %s" % (
+                name, owner.split(",")[0].split("=")[-1] if owner else "-",
+                ct.date() if ct else "?",
+                pc.date() if pc else ("never/unknown" if "NO-PASSWORD" in flags else "unknown"),
+                lu.strftime("%Y-%m-%d %H:%M") if lu else "-",
+                " ".join(flags) or "ok"))
+            if e.get("description"):
+                print("  %-16s purpose: %s" % ("", e["description"][0][:150]))
+    print("\n%d account(s) flagged" % flagged)
+    sys.exit(1 if flagged else 0)
+
+
+if __name__ == "__main__":
+    main()
