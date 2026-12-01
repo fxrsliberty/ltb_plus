@@ -1,5 +1,7 @@
 # LDAP ToolBox PLUS suite
 
+Installation on a fresh Ubuntu 24.04 server: see [INSTALL.md](INSTALL.md).
+
 Generic, site-neutral additions to the LDAP Tool Box web applications, meant to be offered upstream
 (ltb-project) as updates or as a complete fork:
 
