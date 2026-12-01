@@ -1,54 +1,68 @@
 # LDAP ToolBox PLUS suite
 
-Installation on a fresh Ubuntu 24.04 server: see [INSTALL.md](INSTALL.md).
+## Aim
 
-Generic, site-neutral additions to the LDAP Tool Box web applications, meant to be offered upstream
-(ltb-project) as updates or as a complete fork:
+[LDAP Tool Box](https://ltb-project.org) (LTB) provides solid, separate web applications for an LDAP
+directory: Service Desk, Self Service Password and White Pages. LTB PLUS takes that framework as it is
+and builds it into one complete directory-management suite for OpenLDAP. It keeps upstream's code,
+look and licence, and adds what a team needs to run a directory day to day without other tools:
 
-1. Installer: builds an "LDAP ToolBox" landing page with Apache form login (single sign-on for the
-   apps) in upstream's default look; upgrades a stock (nis) directory to rfc2307bis.
-2. Add Group, with a generic context picker (branches found from the directory itself).
-3. List of all groups: every group object, with its location from the root of the tree.
-4. Directory: tree browser and editor.
+- **One install, one sign-in.** A single installer sets up the three applications on one HTTPS site, with
+  a landing page and one Apache form sign-in shared by all of them. It can also build a new, empty
+  directory for you.
+- **Groups and structure, not just people.** Create, edit, move and delete groups and containers (OUs)
+  from Service Desk. A full **List of all groups** and a **Directory Tree** browser/editor cover the whole
+  directory.
+- **Linux-ready accounts.** New people get a POSIX login (uidNumber from a protected range, primary group,
+  home directory). Numbers are never given out twice, and Linux group membership (memberUid) is kept in
+  step with the directory's groups.
+- **A modern schema.** Stock `nis` directories are upgraded to rfc2307bis (groups usable both as LDAP and
+  POSIX groups), with a test load first and automatic rollback if it fails.
+- **Roles.** Administrators and operators, with per-feature access set on a **Settings** page in Service
+  Desk.
+- **Housekeeping built in.** Password policy with ARGON2 hashes, departments, a disabled-accounts group,
+  the audit log switched on, a nightly consistency check that repairs memberships, and nightly backups with a restore
+  tool.
+- **Room to grow.** A plugin system and hooks let each site add its own rules (numbering, protected
+  groups, synchronisations) without changing the core. Two plugins are included: **linked accounts**
+  (a second, separate account for each member of a group, e.g. `jane.doe.adm`) and **pci-tools**
+  (service-account review, password rotation and directory snapshots).
 
-Site rules (numbering ranges, protected groups, synchronisations) are not part of this project; they
-plug in through hooks.
+Everything here is meant to be offered back to the LTB project, as updates or as a complete fork.
 
-test/fixture.sh builds a sample directory (dc=example,dc=com, stock schema) on a test machine.
+## Install
 
-Layout: accounts live in `ou=users` (`ou=people` is still found on directories that only have that),
-groups in `ou=groups`, service accounts in `ou=services`.
-
-An existing directory keeps its own groups and certificate: `ltb-toolbox-install.sh --staff-group DN
---operator-group DN --disabled-group DN` uses groups that are already there (nothing is created; disabled
-accounts are never added to the everyone group), and slapd's certificate stays unless `--cert` is given.
-Any other web site that answers to the same server name is switched off (a2ensite brings it back).
-
-Themes: `--theme NAME` (a folder under `themes/` holding a `theme.css`) or `--theme DIR` colors every
-page; without it the applications keep their own look (`green`). Themes: `green`, `blue` (navy).
-
-Plugins: optional parts live in `plugins/<name>/` (the installer runs each one's `install.sh` after Service
-Desk; `uninstall.sh` takes it away again when a later kit no longer has it) and, for Service Desk, in the
-fork's `plugins/<name>/plugin.php` (pages, Settings switches and links, account-page cards, events after
-group changes, Disable and Enable). A plugin's install.sh declares its own installer options with a
-`# option: --name ...` line. Hooks for plugins: `/usr/local/lib/ltb-toolbox/hooks/admin-added.d/` (run after
-the first administrator is made, by `ltb-toolbox-admin` and the setup page), `admin-removed.d/` (before
-`ltb-toolbox-admin remove` deletes a temporary administrator) and `check-skip-branches.d/`
-(branches a plugin manages: the nightly check leaves their accounts' permanent locks alone and does not count
-their numbers against the counters; duplicate numbers are still reported).
-
-Passwords: on a directory on this machine, new passwords are stored as ARGON2 hashes (slapd's argon2 module);
-existing hashes keep working and are replaced as people change their passwords.
+See [INSTALL.md](INSTALL.md): a fresh Ubuntu 24.04 server, from clone to first sign-in.
 
 ## Layout of this repository
 
-- `/` -- the LDAP ToolBox installer, its tools, web pages, themes, tests and plugins (`plugins/`: `linked`
-  accounts, `pci-tools`).
-- `service-desk/` -- the extended Service Desk (a fork of https://github.com/ltb-project/service-desk, branch `toolbox`).
-- `ltb-common/` -- the extended LTB common library (a fork of https://github.com/ltb-project/ltb-common, branch `toolbox`).
+- `/`: the installer (`ltb-toolbox-install.sh`), the new-directory and schema scripts, the
+  admin/check/backup/restore tools, web pages, themes, plugins (`plugins/linked`, `plugins/pci-tools`)
+  and tests (`test/`).
+- `service-desk/`: the extended Service Desk (a fork of https://github.com/ltb-project/service-desk,
+  branch `toolbox`).
+- `ltb-common/`: the extended LTB common library (a fork of https://github.com/ltb-project/ltb-common,
+  branch `toolbox`).
+
+## For developers
+
+- **Plugins** live in `plugins/<name>/`. The installer runs each one's `install.sh` after Service Desk, and
+  `uninstall.sh` removes it again when a later kit no longer includes it. On the Service Desk side, a
+  plugin adds `plugins/<name>/plugin.php` in the fork: pages, Settings switches and links, account-page
+  cards, and events after group changes, Disable and Enable. A plugin declares its own installer options
+  with a `# option: --name ...` line in its `install.sh`.
+- **Hooks** are in `/usr/local/lib/ltb-toolbox/hooks/`:
+  - `admin-added.d/`: runs after the first administrator is created.
+  - `admin-removed.d/`: runs before a temporary administrator is deleted.
+  - `check-skip-branches.d/`: names branches a plugin manages. The nightly check leaves their accounts'
+    locks alone and doesn't count their numbers against the counters.
+- **Themes**: `--theme NAME`, where NAME is a folder under `themes/` holding a `theme.css`. Included:
+  `green` (upstream's look) and `blue`.
+- **Test data**: `test/fixture.sh` builds a sample directory (`dc=example,dc=com`, stock schema) on a
+  test machine.
 
 ## License
 
-Same licensing as the parent project, LDAP Tool Box (https://github.com/ltb-project): the GNU General
+Same licence as the parent project, LDAP Tool Box (https://github.com/ltb-project): the GNU General
 Public License, version 3 (see `LICENSE`). Code taken from LTB keeps its original headers (GPL version 2
 or, at your option, any later version).
