@@ -56,6 +56,9 @@ See [INSTALL.md](INSTALL.md): a fresh Ubuntu 24.04 server, from clone to first s
   - `admin-removed.d/`: runs before a temporary administrator is deleted.
   - `check-skip-branches.d/`: names branches a plugin manages. The nightly check leaves their accounts'
     locks alone and doesn't count their numbers against the counters.
+- **Extra web server rules**: the installer rewrites its Apache site on every run, so local additions
+  (for example a reverse proxy to another application on the same server) go in their own files in
+  `/etc/ltb-toolbox/apache.d/*.conf`. The HTTPS site includes them, and they survive upgrades.
 - **Themes**: `--theme NAME`, where NAME is a folder under `themes/` holding a `theme.css`. Included:
   `green` (upstream's look) and `blue`.
 - **Test data**: `test/fixture.sh` builds a sample directory (`dc=example,dc=com`, stock schema) on a

@@ -250,6 +250,11 @@ if ($result === "") {
 
         $resetAtNextConnection = $directory->resetAtNextConnection($ldap, $dn);
 
+        # Disable, Lock and Delete are not offered for your own account or the last administrator
+        if ($use_disableaccount or $use_lockaccount or $use_delete) {
+            $protect = account_protection($ldapInstance, $directory, $dn);
+        }
+
         if ($show_enablestatus) {
             $isAccountEnabled = $directory->isAccountEnabled($entry);
         }
@@ -354,6 +359,14 @@ $smarty->assign("updateresult", $updateresult);
 $smarty->assign("renameresult", $renameresult);
 $smarty->assign("createresult", $createresult);
 $smarty->assign("deleteresult", $deleteresult);
+# self-protection: what may not be done to this account, and a refusal coming back from Disable / Lock / Delete
+$smarty->assign("protect", $protect ?? "");
+$refused = "";
+foreach (array("disableaccountresult", "lockaccountresult", "deleteaccountresult") as $k) {
+    $r = (string) ($_GET[$k] ?? "");
+    if (in_array($r, array("selfdisableforbidden", "selflockforbidden", "selfdeleteforbidden", "lastadminforbidden", "admingroupunreadable"), true)) { $refused = $messages[$r]; }
+}
+$smarty->assign("protect_refused", $refused);
 $smarty->assign("prehookcreateresult", $prehookcreateresult);
 $smarty->assign("posthookcreateresult", $posthookcreateresult);
 $smarty->assign("prehookupdateresult", $prehookupdateresult);

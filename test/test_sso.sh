@@ -44,4 +44,14 @@ if [ -s /root/ltb-test/firstadmin.pw ]; then
   CF=$(mktemp); login $CF firstadmin "$(cat /root/ltb-test/firstadmin.pw)" >/dev/null; r=$(get $CF /servicedesk/)
   grep -qi "search" /tmp/sso.$$ && echo "$r" | grep -q "/servicedesk/" && t "installer's first admin signs in to Service Desk" ok || t "first admin" no "$r"; rm -f $CF /tmp/sso.$$
 fi
+# site additions: /etc/ltb-toolbox/apache.d/*.conf is read inside the HTTPS site and is outside the sign-in
+grep -q '^\s*IncludeOptional /etc/ltb-toolbox/apache.d/\*.conf' /etc/apache2/sites-available/ltb-toolbox.conf && [ "$(stat -c '%U %a' /etc/ltb-toolbox/apache.d 2>/dev/null)" = "root 750" ] && t "site reads /etc/ltb-toolbox/apache.d (root 750)" ok || t "apache.d hook" no
+# (the test folder is not in /tmp or /var/tmp: Apache runs with PrivateTmp)
+HD=$(mktemp -d /var/www/ltbhook-test.XXXXXX); chmod 755 $HD; echo "hook-$$" > $HD/index.html; HF=/etc/ltb-toolbox/apache.d/zz-ltbtest-$$.conf
+printf 'Alias /ltbtest-hook %s\n<Directory %s>\n    Require all granted\n</Directory>\n' $HD $HD > $HF
+if apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2; then
+  sleep 1; r=$(curl -sk $R "https://$H/ltbtest-hook/"); [ "$r" = "hook-$$" ] && t "an apache.d addition is served, without sign-in" ok || t "apache.d addition" no "$r"
+  code=$(curl -sk $R -o /dev/null -w '%{redirect_url}' https://$H/servicedesk/); echo "$code" | grep -q "/sso/login.html" && t "Service Desk still behind the sign-in with an addition" ok || t "sign-in with addition" no "$code"
+else t "apache.d addition loads" no "configtest/reload failed"; fi
+rm -rf $HF $HD; apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2
 echo "RESULT: $pass passed, $fail failed"

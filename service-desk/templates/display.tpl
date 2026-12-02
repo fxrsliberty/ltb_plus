@@ -1,5 +1,11 @@
 <div class="row">
 
+    {if $protect_refused}
+    <div class="container">
+        <div class="alert alert-danger" id="protect-refused"><i class="fa fa-fw fa-ban"></i> {$protect_refused}</div>
+    </div>
+    {/if}
+
     {if $updateresult eq 'updateok'}
     <div class="container">
         <div class="alert alert-success"><i class="fa fa-fw fa-check"></i> {$msg_updateok}</div>
@@ -114,10 +120,16 @@
                 <a class="btn btn-outline-secondary m-1" href="{$rename_link}"><i class="fa fa-user-pen"></i> {$msg_renameentry}</a>
                 {/if}
                 {if $use_delete}
+                {if $protect}
+                <button type="button" class="btn btn-outline-danger m-1" id="delete-protected" disabled title="{if $protect eq 'self'}{$msg_selfdeleteforbidden}{elseif $protect eq 'unreadable'}{$msg_admingroupunreadable}{else}{$msg_lastadminforbidden}{/if}">
+                  <i class="fa fa-user-minus"></i> {$msg_deleteentry}
+                </button>
+                {else}
                 <button type="button" class="btn btn-outline-danger m-1" data-bs-toggle="modal" data-bs-target="#delete{$dn|sha256}">
                   <i class="fa fa-user-minus"></i> {$msg_deleteentry}
                 </button>
                 {include 'deletemodal.tpl' dn={$dn}}
+                {/if}
                 {/if}
             </div>
 
@@ -448,7 +460,9 @@
                 {if $lockaccountresult eq 'ldaperror'}
                     <div class="alert alert-danger"><i class="fa fa-fw fa-exclamation-triangle"></i> {$msg_accountnotlocked}</div>
                 {/if}
-                {if $use_lockcomment}
+                {if $protect}
+                    <p class="text-body-secondary mb-0" id="lock-protected"><i class="fa fa-fw fa-ban"></i> {if $protect eq 'self'}{$msg_selflockforbidden}{elseif $protect eq 'unreadable'}{$msg_admingroupunreadable}{else}{$msg_lastadminforbidden}{/if}</p>
+                {elseif $use_lockcomment}
                     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#commentModallock{$dn|sha256}">
                         <i class="fa fa-fw fa-lock me-2"></i>{$msg_lockaccount}
                         <i class="fa fa-fw fa-info-circle text-body-tertiary ms-2" title="{$msg_comment_needed}"></i>
@@ -508,7 +522,9 @@
                 {if $posthookdisableresult}
                 <div class="alert alert-warning"><i class="fa fa-fw fa-exclamation-triangle"></i> {$posthookdisableresult}</div>
                 {/if}
-                {if $use_disablecomment}
+                {if $protect}
+                    <p class="text-body-secondary mb-0" id="disable-protected"><i class="fa fa-fw fa-ban"></i> {if $protect eq 'self'}{$msg_selfdisableforbidden}{elseif $protect eq 'unreadable'}{$msg_admingroupunreadable}{else}{$msg_lastadminforbidden}{/if}</p>
+                {elseif $use_disablecomment}
                     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#commentModaldisable{$dn|sha256}">
                         <i class="fa fa-fw fa-user-slash me-2"></i>{$msg_disableaccount}
                         <i class="fa fa-fw fa-info-circle text-body-tertiary ms-2" title="{$msg_comment_needed}"></i>

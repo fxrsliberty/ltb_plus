@@ -7,7 +7,9 @@ M="ldapmodify -Q -Y EXTERNAL -H ldapi:///"; Q="ldapsearch -Q -LLL -o ldif-wrap=n
 W=$(mktemp -d); chmod 700 $W; PW="$(head -c 18 /dev/urandom | base64 | tr -d '/+=')Aa1!"
 saved=$($Q -b "$AG" -s base member | sed -n 's/^member: //p')
 inst(){ bash /root/ltb-test/ltb-toolbox-install.sh --bind-dn cn=servicedesk,ou=services,$B --bind-pw-file /root/ltb-test/servicedesk.pw --admin-group $AG --service-desk-fork /root/ltb-test/sd-fork --ltb-common /root/ltb-test/ltb-common 2>&1 < /dev/null | tail -4; }
-cleanup(){ ldapdelete -Q -Y EXTERNAL -H ldapi:/// "uid=zz.web,ou=users,$B" 2>/dev/null
+# removed as ltb-toolbox-admin remove does: plugins' admin-removed hooks first (their accounts go along)
+cleanup(){ for h in /usr/local/lib/ltb-toolbox/hooks/admin-removed.d/*; do [ -x "$h" ] && "$h" "uid=zz.web,ou=users,$B" >/dev/null 2>&1; done
+  ldapdelete -Q -Y EXTERNAL -H ldapi:/// "uid=zz.web,ou=users,$B" 2>/dev/null
   for g in "$AG" "cn=staff,ou=groups,$B"; do printf 'dn: %s\nchangetype: modify\ndelete: member\nmember: uid=zz.web,ou=users,%s\n' "$g" $B | $M >/dev/null 2>&1
     printf 'dn: %s\nchangetype: modify\ndelete: memberUid\nmemberUid: zz.web\n' "$g" | $M >/dev/null 2>&1; done
   for d in $saved; do printf 'dn: %s\nchangetype: modify\nadd: member\nmember: %s\n' "$AG" "$d" | $M >/dev/null 2>&1; done

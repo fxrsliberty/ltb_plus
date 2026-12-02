@@ -6,7 +6,9 @@ pass=0; fail=0; t(){ if [ "$2" = ok ]; then pass=$((pass+1)); echo "  PASS $1"; 
 M="ldapmodify -Q -Y EXTERNAL -H ldapi:///"; Q="ldapsearch -Q -LLL -o ldif-wrap=no -Y EXTERNAL -H ldapi:///"
 W=$(mktemp -d); chmod 700 $W; printf %s "$(head -c 18 /dev/urandom | base64 | tr -d '/+=')Aa1!" > $W/pw
 saved=$($Q -b "$AG" -s base member | sed -n 's/^member: //p')
-cleanup(){ ldapdelete -Q -Y EXTERNAL -H ldapi:/// "uid=zz.admin,ou=users,$B" 2>/dev/null
+# removed as ltb-toolbox-admin remove does: plugins' admin-removed hooks first (their accounts go along)
+cleanup(){ for h in /usr/local/lib/ltb-toolbox/hooks/admin-removed.d/*; do [ -x "$h" ] && "$h" "uid=zz.admin,ou=users,$B" >/dev/null 2>&1; done
+  ldapdelete -Q -Y EXTERNAL -H ldapi:/// "uid=zz.admin,ou=users,$B" 2>/dev/null
   for g in "$AG" "cn=staff,ou=groups,$B"; do printf 'dn: %s\nchangetype: modify\ndelete: member\nmember: uid=zz.admin,ou=users,%s\n' "$g" $B | $M >/dev/null 2>&1
     printf 'dn: %s\nchangetype: modify\ndelete: memberUid\nmemberUid: zz.admin\n' "$g" | $M >/dev/null 2>&1; done
   for d in $saved; do printf 'dn: %s\nchangetype: modify\nadd: member\nmember: %s\n' "$AG" "$d" | $M >/dev/null 2>&1; done; rm -rf $W; }

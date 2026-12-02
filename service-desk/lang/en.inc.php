@@ -409,5 +409,11 @@ $messages['operatorsnone'] = "(none -- administrators only)";
 $messages['searchgroups'] = "Groups";
 $messages['searchcontainers'] = "Containers";
 $messages['searchnone'] = "None found";
+$messages['nopeoplefound'] = "No people found";
 $messages['searchplaceholder'] = "Search people, groups and containers";
+$messages['selfdisableforbidden'] = "You cannot disable your own account";
+$messages['selflockforbidden'] = "You cannot lock your own account";
+$messages['selfdeleteforbidden'] = "You cannot delete your own account";
+$messages['lastadminforbidden'] = "This is the last administrator: add another administrator first";
+$messages['admingroupunreadable'] = "Cannot check the administrators group: try again later";
 ?>

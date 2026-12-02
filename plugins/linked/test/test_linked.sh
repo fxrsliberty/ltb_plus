@@ -10,7 +10,11 @@ W=$(mktemp -d); C=$W/c; O=$W/o
 mem(){ printf 'dn: %s\nchangetype: modify\n%s: member\nmember: uid=%s,ou=users,%s\n' "$AG" "$1" "$2" $B | $M >/dev/null 2>&1; }
 cleanup(){ for u in carol dave; do mem delete $u; done
   printf 'dn: uid=alice,ou=users,%s\nchangetype: modify\ndelete: userPassword\n' $B | $M >/dev/null 2>&1
-  /usr/local/sbin/ltb-toolbox-linked sync >/dev/null 2>&1; /usr/local/sbin/ltb-toolbox-check --repair >/dev/null 2>&1; rm -rf $W; }
+  /usr/local/sbin/ltb-toolbox-linked sync >/dev/null 2>&1
+  # the twins this test made for carol and dave stay as closed leavers (by design); take them out so the
+  # directory is left as found (a core-only check, e.g. run_without_plugins.sh, would report them)
+  for u in carol dave; do for z in adm vpn; do ldapdelete -Q -Y EXTERNAL -H ldapi:/// "uid=$u.$z,ou=users,ou=$z,$B" 2>/dev/null; done; done
+  /usr/local/sbin/ltb-toolbox-check --repair >/dev/null 2>&1; rm -rf $W; }
 trap cleanup EXIT
 /usr/local/sbin/ltb-toolbox-linked import "$(dirname "$(readlink -f "$0")")/linked_zones.json" >/dev/null || { echo "RESULT: 0 passed, 1 failed (zones not imported)"; exit 1; }
 /usr/local/sbin/ltb-toolbox-linked sync >/dev/null

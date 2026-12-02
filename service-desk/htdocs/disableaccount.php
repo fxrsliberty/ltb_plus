@@ -48,6 +48,10 @@ if ($result === "") {
     if ( !account_dn_ok($ldapInstance, $dn) ) {
         $result = "noentriesfound";
         error_log("LDAP - $dn not found using the configured search settings, reject request");
+    } elseif ( ($protect = account_protection($ldapInstance, $directory, $dn)) !== "" ) {
+        # never your own account, never the last administrator (refused when the administrators group cannot be read)
+        $result = account_protection_message($protect, "selfdisableforbidden");
+        error_log("Disable refused for $dn: " . array("self" => "own account", "lastadmin" => "last administrator", "unreadable" => "administrators group not readable")[$protect]);
     } else {
 
         if ( isset($hook_login_attribute) ) {

@@ -808,7 +808,8 @@ function updateEntriesCount(settings, config_js, searchaction)
     var nbEntriesMsg = "";
     if( totalRows == 0 )
     {
-        msg = title + messages["noentriesfound"];
+        // the top search also lists groups and containers: its table holds people only, so it says so
+        msg = title + ((searchaction == "search" && messages["nopeoplefound"]) ? messages["nopeoplefound"] : messages["noentriesfound"]);
     }
     else if( totalRows == 1 )
     {

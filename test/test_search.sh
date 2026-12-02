@@ -18,4 +18,21 @@ s numbering; ! grep -q 'cn=numbering' $O && t "the numbering counters never show
 u=$(curl -sk $R -c $C -b $C -o /dev/null -w '%{redirect_url}' "https://$H/servicedesk/index.php?page=search" --data-urlencode "search="); [[ "$u" == *page=searchall* ]] && t "an empty search shows the full account list" ok || t "empty search" no "$u"
 r=$(curl -sk $R -c $C -b $C "https://$H/servicedesk/index.php" --data-urlencode apiendpoint=search-api --data-urlencode action=searchall --data-urlencode "search[value]=a(*" --data-urlencode draw=1 --data-urlencode start=0 --data-urlencode length=10)
 echo "$r" | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["recordsTotal"]==0 and not d.get("error")' && t "filter text with ( * is taken literally (no error, no match)" ok || t "filter escaping" no "$(echo "$r" | head -c 200)"
+# groups match, people do not: the people part says "No people found" (the table's count line, drawn in the browser)
+s printers; python3 - $O <<'PY' && t "search page carries 'No people found' for its people part" ok || t "nopeoplefound message" no
+import re,sys,json,base64
+p=open(sys.argv[1]).read(); c=json.loads(base64.b64decode(re.search(r'atob\("([^"]+)"\)',p).group(1)))
+assert c["messages"]["nopeoplefound"]=="No people found" and c["messages"]["noentriesfound"]=="No entries found"
+PY
+curl -skL $R -c $C -b $C -o $W/v.js "https://$H/servicedesk/js/value-renderer.js"
+if command -v node >/dev/null; then
+  r=$(node -e '
+    const fs=require("fs"); let html=""; global.$=()=>({html:(m)=>{html=m;}}); global.DataTable=function(){return {page:{info:()=>({recordsTotal:0})}}};
+    eval(fs.readFileSync(process.argv[1],"utf8")+";global.u=updateEntriesCount;");
+    const m={title_search:"Search results:",noentriesfound:"No entries found",nopeoplefound:"No people found",title_searchall:"All accounts:"};
+    u(null,{messages:m},"search"); const a=html; u(null,{messages:m},"searchall"); console.log(a+"|"+html);' $W/v.js 2>&1)
+  [ "$r" = "Search results: No people found|All accounts: No entries found" ] && t "top search: 'No people found'; other lists keep 'No entries found'" ok || t "count line" no "$r"
+else
+  grep -q 'searchaction == "search" && messages\["nopeoplefound"\]' $W/v.js && t "top search uses 'No people found' (script check, no node here)" ok || t "count line script" no
+fi
 echo "RESULT: $pass passed, $fail failed"

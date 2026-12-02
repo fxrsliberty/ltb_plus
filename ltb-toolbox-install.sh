@@ -52,7 +52,7 @@
 #                          are never renumbered. Kept in /etc/ltb-toolbox/toolbox.conf: a later run without
 #                          these options keeps them
 #     --web-chain FILE     intermediate certificate(s) for the web site (SSLCertificateChainFile)
-#     --server-alias "N ..."  more names the web site answers to (e.g. ldap.example.com ldap01)
+#     --server-alias "N ..."  more names the web site answers to (e.g. ldap.example.com dir2)
 #     --web-cert FILE --web-key FILE  certificate for the web site only (default: --cert/--key); the
 #                          directory's own certificate is not touched by these
 #     --theme NAME|DIR     color theme in use (every kit theme is installed; Service Desk Settings picks
@@ -824,6 +824,8 @@ for f in /etc/apache2/sites-enabled/*.conf; do
   fi
 done
 install -d -m 750 -o root -g root /etc/ltb-toolbox
+# site additions (see the README, "Adding to the web site"): read by Apache, never written or removed here
+install -d -m 750 -o root -g root /etc/ltb-toolbox/apache.d
 [ -s /etc/ltb-toolbox/session.key ] || head -c 48 /dev/urandom | base64 > /etc/ltb-toolbox/session.key
 printf %s "$BIND_PW" > /etc/ltb-toolbox/bind.pw; chmod 600 /etc/ltb-toolbox/session.key /etc/ltb-toolbox/bind.pw
 LDAP_HOSTPORT=$(echo "$LDAP_URL" | sed -E 's#^(ldaps?)://([^/]+)/?.*#\1://\2#')
@@ -903,6 +905,10 @@ cat > /etc/apache2/sites-available/ltb-toolbox.conf <<EOF
     <LocationMatch "^/(password|sso/login\.html|\$)">
         RequestHeader unset Auth-User
     </LocationMatch>
+
+    # Site additions (for example a reverse proxy to another application on this server), after the
+    # rules above: every /etc/ltb-toolbox/apache.d/*.conf. This installer never writes or removes them.
+    IncludeOptional /etc/ltb-toolbox/apache.d/*.conf
 
     ErrorLog \${APACHE_LOG_DIR}/ltb-toolbox_error.log
     CustomLog \${APACHE_LOG_DIR}/ltb-toolbox_access.log combined
@@ -1060,6 +1066,101 @@ systemctl restart php$PHPV-fpm apache2
 for p in / /sso/login.html /password/ /servicedesk/ /directory/ /ltb-static/images/ltb_sd_logo.png; do
   printf "   %-34s %s\n" "$p" "$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$SERVER_NAME:443:127.0.0.1" "https://$SERVER_NAME$p")"
 done
+step "service account rights"
+# READ-ONLY: on the directory's own server (local root), slapacl checks that the service account (--bind-dn)
+# may do what the switched-on features write. Each missing right is a WARNING line; a right granted as add
+# only (e.g. =arscxd) where adding is what the feature does (new people, groups, members) is an INFO line;
+# access rules are never changed here. A directory on another server is not checked (slapacl needs its configuration and data).
+# Entries that do not exist yet (a new person, group or container) are checked with slapacl -u (no data
+# opened): a rule that grants the service account its rights through a group shows as missing there.
+if [ "${GW[2]:-}" != EXTERNAL ]; then
+  echo "   not checked: the directory is on another server -- check there that $BIND_DN may write what the features need"
+elif ! command -v slapacl >/dev/null 2>&1; then
+  echo "   not checked: slapacl not found on this machine"
+else
+  SLAPCONF=(-F /etc/ldap/slapd.d); [ -d /etc/ldap/slapd.d ] || SLAPCONF=(-f /etc/ldap/slapd.conf)
+  RU=(); SLAPU=$(ps -o user= -C slapd 2>/dev/null | head -1 || true)
+  [ -n "$SLAPU" ] && [ "$SLAPU" != root ] && command -v runuser >/dev/null 2>&1 && RU=(runuser -u "$SLAPU" --)   # no root-owned files in the database folder
+  RIGHTS_MISSING=0
+  slapacl_run() { "${RU[@]}" slapacl "${SLAPCONF[@]}" "$@" 2>&1; }
+  allowed() { echo "$1" | grep -qixF "$2 access to $3: ALLOWED"; }   # OUTPUT LEVEL ATTR
+  # need WHAT [-u] DN ATTR/LEVEL...: a WARNING when slapacl does not answer ALLOWED for every one
+  need() {
+    local what=$1 u=() dn out a miss=""; shift
+    [ "$1" = -u ] && { u=(-u); shift; }
+    dn=$1; shift
+    if ! out=$(slapacl_run "${u[@]}" -D "$BIND_DN" -b "$dn" "$@"); then
+      echo "   WARNING: could not check that $BIND_DN may $what ($dn): $(echo "$out" | { grep -v '^authcDN' || true; } | tail -1)"
+      RIGHTS_MISSING=$((RIGHTS_MISSING + 1)); return 0
+    fi
+    for a in "$@"; do allowed "$out" "${a#*/}" "${a%%/*}" || miss="$miss ${a%%/*}(${a#*/})"; done
+    if [ -n "$miss" ]; then echo "   WARNING: $BIND_DN may not $what -- missing on $dn:$miss"; RIGHTS_MISSING=$((RIGHTS_MISSING + 1)); fi
+    return 0
+  }
+  # need_add WHAT WORKS [-u] DN ATTR...: where ADDING is what the feature does (a new entry, a new member).
+  # Not even add -> WARNING; add without write (e.g. =arscxd: add, no delete) -> an INFO line saying what
+  # works (WORKS, e.g. "adding members") and that removing / changing does not; write -> nothing.
+  need_add() {
+    local what=$1 works=$2 u=() dn out a args=() miss="" only=""; shift 2
+    [ "$1" = -u ] && { u=(-u); shift; }
+    dn=$1; shift
+    for a in "$@"; do args+=("$a/add" "$a/write"); done
+    if ! out=$(slapacl_run "${u[@]}" -D "$BIND_DN" -b "$dn" "${args[@]}"); then
+      echo "   WARNING: could not check that $BIND_DN may $what ($dn): $(echo "$out" | { grep -v '^authcDN' || true; } | tail -1)"
+      RIGHTS_MISSING=$((RIGHTS_MISSING + 1)); return 0
+    fi
+    for a in "$@"; do
+      if allowed "$out" write "$a"; then :
+      elif allowed "$out" add "$a"; then only="$only $a"
+      else miss="$miss $a(add)"; fi
+    done
+    if [ -n "$miss" ]; then echo "   WARNING: $BIND_DN may not $what -- missing on $dn:$miss"; RIGHTS_MISSING=$((RIGHTS_MISSING + 1))
+    elif [ -n "$only" ]; then echo "   INFO: $BIND_DN may $what (add only: $works works, removing/changing does not) -- add only on $dn:$only"; fi
+    return 0
+  }
+  # a configured group the service account cannot find or read: its feature cannot work either (no silent skip)
+  readable() {
+    q -b "$2" -s base 1.1 >/dev/null 2>&1 && return 0
+    echo "   WARNING: $BIND_DN cannot read $2 (not found, or no right to read it) -- $1 cannot work"
+    RIGHTS_MISSING=$((RIGHTS_MISSING + 1)); return 1
+  }
+  exists() { q -b "$1" -s base 1.1 >/dev/null 2>&1; }
+  # the member attributes to check on a group: member, and memberUid where the group is also a posixGroup
+  members() { echo member; ldapsearch "${GW[@]}" -LLL -b "$1" -s base "(objectClass=posixGroup)" 1.1 2>/dev/null | grep -q '^dn:' && echo memberUid; return 0; }
+  # a person to test the account work on (the first one found; a size-limit stop is expected)
+  P1=$(q -z 1 -b "$USER_BASE" "(objectClass=inetOrgPerson)" 1.1 2>/dev/null | sed -n 's/^dn: //p' | head -1 || true)
+  GB="${ADMIN_GROUP#*,}"
+  if [ -n "$P1" ]; then
+    need "reset passwords, lock / unlock and edit people" "$P1" userPassword/write mail/write ${PPOLICY_DN:+pwdAccountLockedTime/write pwdReset/write}
+  else echo "   no person in $USER_BASE yet: people's rights not checked"; fi
+  need_add "add people (Create entry)" "adding people" "$USER_BASE" children
+  need_add "add people (Create entry)" "creating people" -u "uid=ltb-rights-check,$USER_BASE" entry objectClass uid userPassword
+  if [ -n "$SD_FORK" ]; then
+    [ -n "$P1" ] && need "rename, move, delete people and set photos, departments and Linux logins" "$P1" entry/write jpegPhoto/write departmentNumber/write uidNumber/write gidNumber/write
+    # Disable puts the account into the disabled-accounts group, Enable takes it out: write (add AND delete)
+    # on member, and on memberUid where that group is also a Linux group
+    if [ -n "$DISABLED_GROUP" ] && readable "Disable / Enable" "$DISABLED_GROUP"; then
+      mapfile -t M < <(members "$DISABLED_GROUP"); need "Disable / Enable accounts (the disabled-accounts group)" "$DISABLED_GROUP" "${M[@]/%//write}"
+    fi
+    # administrators (setup page), new people join staff, operators (Settings): membership is written by Service Desk
+    for g in "$ADMIN_GROUP" "$STAFF_GROUP" "$OPERATOR_GROUP"; do
+      [ -n "$g" ] && readable "changing its members" "$g" || continue
+      mapfile -t M < <(members "$g"); need_add "change group members" "adding members" "$g" "${M[@]}"
+    done
+    if [ -n "$GROUP_OC" ]; then
+      need_add "add and delete groups in the group branch" "adding groups" "$GB" children
+      need_add "add and delete groups in the group branch" "creating groups" -u "cn=ltb-rights-check,$GB" entry objectClass cn member gidNumber description
+    fi
+    need_add "add and delete containers in the group branch" "creating containers" -u "ou=ltb-rights-check,$GB" entry objectClass ou description businessCategory
+    [ -n "$DEPT_BASE" ] && exists "$DEPT_BASE" && need_add "add department groups" "adding department groups" "$DEPT_BASE" children
+    # number counters: a number is taken by changing the counter's value
+    for c in "users uidNumber" "services uidNumber" "groups gidNumber"; do
+      read -r cn ca <<< "$c"; exists "cn=$cn,$NUMBERING_BASE" && need "take $cn numbers (counter)" "cn=$cn,$NUMBERING_BASE" "$ca/write"
+    done
+  fi
+  [ "$RIGHTS_MISSING" = 0 ] && echo "   $BIND_DN has every right the switched-on features need" \
+    || echo "   $RIGHTS_MISSING WARNING(s) above: the features named fail until the directory's access rules grant them (nothing was changed)"
+fi
 step "administrator"
 # the one-time utility that creates the first administrator, with what it needs to know
 install -d -m 750 /etc/ltb-toolbox

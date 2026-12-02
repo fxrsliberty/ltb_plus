@@ -91,7 +91,12 @@ if ($op === "children") {
     # an empty container (containers feature); the branches the configuration names are never deleted here
     $delete = ""; $deletenote = "";
     $same = function ($a, $b) { $n = function ($d) { return strtolower(preg_replace('/\s*,\s*/', ',', trim((string) $d))); }; return $a !== "" and $b !== "" and $n($a) === $n($b); };
-    if ($kind === "person" and ($use_delete ?? false)) { $delete = "delete"; }
+    if ($kind === "person" and ($use_delete ?? false)) {
+        $delete = "delete";
+        # never your own account, never the last administrator (the Delete page refuses them as well)
+        $p = account_protection($ldapInstance, $directory, $e[0]["dn"]);
+        if ($p !== "") { $deletenote = account_protection_message($p, "selfdeleteforbidden"); }
+    }
     if ($kind === "group" and ($use_groupmanagement ?? false) and ($use_deletegroup ?? false)) {
         $delete = "deletegroup";
         foreach (array_merge($ldap_group_nodelete ?? array(), $ldap_group_addonly ?? array(), array_filter(array($admin_group ?? "", $operators_group ?? ""))) as $g) { if ($same($g, $e[0]["dn"])) { $deletenote = "groupprotected"; } }

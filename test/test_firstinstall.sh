@@ -1,11 +1,11 @@
 #!/bin/bash
-# A TRUE first install on an existing directory, as the directory server's: a second directory dc=int,dc=example,dc=com (INT-shaped:
+# A TRUE first install on an existing production-style directory: a second directory dc=int,dc=example,dc=com (INT-shaped:
 # cn=<login> people 10001-10036, groupOfNames + posixGroup groups, no counters, ou=DMZ with twins at person + 10000 and
 # gid 6100 mirror with two placeholders, Service Desk's account read-only in ou=DMZ), and this host with NO
 # /etc/ltb-toolbox, no Service Desk ToolBox configuration, no ToolBox state, no slapd loopback listener. Run 1: the
-# install with the directory server's answers (ranges 10001-19999 / 6001-6999 / 30001-39999, the dmz zone with adopt) must complete.
+# install with a real site's answers (ranges 10001-19999 / 6001-6999 / 30001-39999, the dmz zone with adopt) must complete.
 # Run 2: after a partial first install (kit unpacked, listener added, /etc/ltb-toolbox with only servicedesk.pw and
-# linked-play.json -- the directory server on 2026-12-01) the re-run must complete. Puts this host back afterwards. Run as root.
+# linked-play.json -- as seen on a real first install) the re-run must complete. Puts this host back afterwards. Run as root.
 set -u
 K=$(dirname "$(readlink -f "$0")"); IB=dc=int,dc=example,dc=com; SDN="cn=servicedesk,ou=ServiceAccounts,$IB"; SAVE=/root/ltb-firstinst-save
 H=$(hostname -f); R="--resolve $H:443:127.0.0.1"
@@ -24,11 +24,13 @@ db_drop(){ local dn; dn=$($LQ -b cn=config "(olcSuffix=$IB)" dn | sed -n 's/^dn:
   rm -rf /var/lib/ldap/int; }
 db_make(){
   install -d -o openldap -g openldap -m 700 /var/lib/ldap/int
+  # the INT suffix lies under this host's own dc=example,dc=com: slapd wants the more specific database first,
+  # so it goes in as {1} (the host's own database moves to {2} until db_drop takes this one out again)
   cat <<EOF | ldapadd -Q -Y EXTERNAL -H ldapi:/// >/dev/null
-dn: olcDatabase=mdb,cn=config
+dn: olcDatabase={1}mdb,cn=config
 objectClass: olcDatabaseConfig
 objectClass: olcMdbConfig
-olcDatabase: mdb
+olcDatabase: {1}mdb
 olcSuffix: $IB
 olcDbDirectory: /var/lib/ldap/int
 olcDbMaxSize: 100000000
@@ -95,7 +97,7 @@ sed -i 's#ldap://127.0.0.1/ ##' /etc/default/slapd; systemctl restart slapd
 ! grep -q 'ldap://127.0.0.1/' /etc/default/slapd && [ ! -e /etc/ltb-toolbox ] && [ ! -e /etc/service-desk/config.inc.local.php ] && ! $LQ -b "cn=numbering,$IB" -s base dn >/dev/null 2>&1 && t "before: no /etc/ltb-toolbox, no ToolBox config, no counters, no loopback listener" ok || t "before" no
 play_pre; inst run1; checks run1 $?
 grep -q 'ldap://127.0.0.1/' /etc/default/slapd && t "run1: loopback listener added" ok || t "run1: listener" no
-# run 2: after a partial first install (the directory server's state): kit unpacked, listener there, /etc/ltb-toolbox with the two files
+# run 2: after a partial first install (a stopped first run's state): kit unpacked, listener there, /etc/ltb-toolbox with the two files
 db_drop; aside run1; db_make || { echo "RESULT: $pass passed, $((fail+1)) failed (fixture again)"; exit 1; }
 play_pre; inst run2; checks run2 $?
 echo "RESULT: $pass passed, $fail failed"
