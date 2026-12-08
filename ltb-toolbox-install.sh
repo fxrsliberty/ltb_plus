@@ -1070,7 +1070,7 @@ step "service account rights"
 # READ-ONLY: on the directory's own server (local root), slapacl checks that the service account (--bind-dn)
 # may do what the switched-on features write. Each missing right is a WARNING line; a right granted as add
 # only (e.g. =arscxd) where adding is what the feature does (new people, groups, members) is an INFO line;
-# access rules are never changed here. A directory on another server is not checked (slapacl needs its configuration and data).
+# access rules are never changed by this check (the step above only adds what is absent). A directory on another server is not checked (slapacl needs its configuration and data).
 # Entries that do not exist yet (a new person, group or container) are checked with slapacl -u (no data
 # opened): a rule that grants the service account its rights through a group shows as missing there.
 if [ "${GW[2]:-}" != EXTERNAL ]; then
@@ -1125,6 +1125,50 @@ else
     RIGHTS_MISSING=$((RIGHTS_MISSING + 1)); return 1
   }
   exists() { q -b "$1" -s base 1.1 >/dev/null 2>&1; }
+  # Service Desk's own rights on people and containers, added to the directory's access rules WHEN ABSENT (never
+  # changed or removed; a right already granted, however it was written, is left alone). Needs the Service Desk
+  # fork (the features that use them) and slapd on this machine. Each rule is placed in FRONT of the existing
+  # ones (an older add-only rule naming the account, e.g. =arscxd, would otherwise answer first) and ends in
+  # "by * break", so nobody else's access changes. A rollback copy of olcAccess goes to /root/backups/ltb-toolbox-acl/.
+  #   people (one level under $USER_BASE): the identity attributes, then the edit-form attributes (photo, department,
+  #   title, phones, manager, ou, start/end dates); containers (ou) under $USER_BASE and the service-account
+  #   branch: create, edit, move, delete; children of the suffix root (a container at the top).
+  if [ -n "$SD_FORK" ]; then
+    SVC_BASE="${BIND_DN#*,}"; ACL_DB=$($LQ -b cn=config "(olcSuffix=$BASE)" dn 2>/dev/null | sed -n 's/^dn: //p' | head -1)
+    ACL_NOW=$($LQ -b "$ACL_DB" -s base olcAccess 2>/dev/null || true)
+    ACL_N=0; ACL_LDIF=""; ACL_SAID=""
+    acl_rule() { ACL_LDIF="${ACL_LDIF}olcAccess: {$ACL_N}to $1 by dn.exact=\"$BIND_DN\" write by * break"$'\n'; ACL_N=$((ACL_N+1)); ACL_SAID="$ACL_SAID; $2"; }
+    ACL_CORE="entry objectClass uid cn sn givenName displayName mail uidNumber gidNumber homeDirectory"
+    ACL_EXTRA="jpegPhoto departmentNumber title telephoneNumber mobile manager ou pwdStartTime pwdEndTime"
+    ACL_OC="entry objectClass ou description businessCategory"
+    probe() {  # DN ATTR...: does the account have write on every attribute of an entry that does not exist yet (slapacl -u)?
+      local dn=$1 a args=() out; shift
+      for a in "$@"; do args+=("$a/write"); done
+      out=$(slapacl_run -u -D "$BIND_DN" -b "$dn" "${args[@]}") || return 1
+      for a in "$@"; do allowed "$out" write "$a" || return 1; done
+    }
+    PROBE_P="uid=ltb-rights-check,$USER_BASE"
+    probe "$PROBE_P" $ACL_CORE  || acl_rule "dn.one=\"$USER_BASE\" attrs=${ACL_CORE// /,}" "people: edit, rename, delete"
+    probe "$PROBE_P" $ACL_EXTRA || acl_rule "dn.one=\"$USER_BASE\" attrs=${ACL_EXTRA// /,}" "people: photo, department, phones, dates"
+    # containers: slapacl cannot test a filter on an entry that does not exist, so the rule's own text is looked for
+    for b in "$SVC_BASE" "$USER_BASE"; do
+      probe "ou=ltb-rights-check,$b" $ACL_OC && continue
+      echo "$ACL_NOW" | grep -iF "dn.one=\"$b\" filter=(objectClass=organizationalUnit)" | grep -qiF "dn.exact=\"$BIND_DN\" write" \
+        || acl_rule "dn.one=\"$b\" filter=(objectClass=organizationalUnit) attrs=${ACL_OC// /,}" "containers under $b"
+    done
+    probe "$BASE" children || acl_rule "dn.exact=\"$BASE\" attrs=children" "children of $BASE"   # a container at the top
+    if [ "$ACL_N" -gt 0 ] && [ -n "$ACL_DB" ]; then
+      install -d -m 700 /root/backups/ltb-toolbox-acl
+      ACL_BK=/root/backups/ltb-toolbox-acl/olcAccess-before-install-$(date +%Y%m%d-%H%M%S).ldif
+      { printf 'dn: %s\nchangetype: modify\nreplace: olcAccess\n' "$ACL_DB"; echo "$ACL_NOW" | grep '^olcAccess: '; } > "$ACL_BK"; chmod 600 "$ACL_BK"
+      if { printf 'dn: %s\nchangetype: modify\nadd: olcAccess\n%s' "$ACL_DB" "$ACL_LDIF"; } | $LM >/dev/null 2>&1; then
+        echo "   $BIND_DN: access rules added ($ACL_N)${ACL_SAID} -- rollback copy $ACL_BK"
+      else
+        echo "   WARNING: could not add the access rules Service Desk needs ($ACL_N) -- nothing changed; add them by hand ($ACL_BK holds the current rules)"
+        RIGHTS_MISSING=$((RIGHTS_MISSING + 1))
+      fi
+    fi
+  fi
   # the member attributes to check on a group: member, and memberUid where the group is also a posixGroup
   members() { echo member; ldapsearch "${GW[@]}" -LLL -b "$1" -s base "(objectClass=posixGroup)" 1.1 2>/dev/null | grep -q '^dn:' && echo memberUid; return 0; }
   # a person to test the account work on (the first one found; a size-limit stop is expected)
