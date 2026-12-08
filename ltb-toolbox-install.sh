@@ -1131,7 +1131,8 @@ else
   # ones (an older add-only rule naming the account, e.g. =arscxd, would otherwise answer first) and ends in
   # "by * break", so nobody else's access changes. A rollback copy of olcAccess goes to /root/backups/ltb-toolbox-acl/.
   #   people (one level under $USER_BASE): the identity attributes, then the edit-form attributes (photo, department,
-  #   title, phones, manager, ou, start/end dates); containers (ou) under $USER_BASE and the service-account
+  #   title, phones, manager, ou, start/end dates, and the other fields the form saves: business category, employee
+  #   number/type, fax, address, o, secretary); containers (ou) under $USER_BASE and the service-account
   #   branch: create, edit, move, delete; children of the suffix root (a container at the top).
   if [ -n "$SD_FORK" ]; then
     SVC_BASE="${BIND_DN#*,}"; ACL_DB=$($LQ -b cn=config "(olcSuffix=$BASE)" dn 2>/dev/null | sed -n 's/^dn: //p' | head -1)
@@ -1140,6 +1141,8 @@ else
     acl_rule() { ACL_LDIF="${ACL_LDIF}olcAccess: {$ACL_N}to $1 by dn.exact=\"$BIND_DN\" write by * break"$'\n'; ACL_N=$((ACL_N+1)); ACL_SAID="$ACL_SAID; $2"; }
     ACL_CORE="entry objectClass uid cn sn givenName displayName mail uidNumber gidNumber homeDirectory"
     ACL_EXTRA="jpegPhoto departmentNumber title telephoneNumber mobile manager ou pwdStartTime pwdEndTime"
+    # the rest of what the edit form saves in the same change (one denied attribute rejects the whole save)
+    ACL_FORM="businessCategory employeeNumber employeeType facsimileTelephoneNumber postalAddress street postalCode l st o secretary"
     ACL_OC="entry objectClass ou description businessCategory"
     probe() {  # DN ATTR...: does the account have write on every attribute of an entry that does not exist yet (slapacl -u)?
       local dn=$1 a args=() out; shift
@@ -1150,6 +1153,7 @@ else
     PROBE_P="uid=ltb-rights-check,$USER_BASE"
     probe "$PROBE_P" $ACL_CORE  || acl_rule "dn.one=\"$USER_BASE\" attrs=${ACL_CORE// /,}" "people: edit, rename, delete"
     probe "$PROBE_P" $ACL_EXTRA || acl_rule "dn.one=\"$USER_BASE\" attrs=${ACL_EXTRA// /,}" "people: photo, department, phones, dates"
+    probe "$PROBE_P" $ACL_FORM  || acl_rule "dn.one=\"$USER_BASE\" attrs=${ACL_FORM// /,}" "people: other edit-form attributes"
     # containers: slapacl cannot test a filter on an entry that does not exist, so the rule's own text is looked for
     for b in "$SVC_BASE" "$USER_BASE"; do
       probe "ou=ltb-rights-check,$b" $ACL_OC && continue
