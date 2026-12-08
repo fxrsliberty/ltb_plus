@@ -264,7 +264,8 @@ $samba_options=[];
 
 $use_update = true;
 $update_items = array('firstname', 'lastname', 'title', 'businesscategory', 'employeenumber', 'employeetype', 'mail', 'phone', 'mobile', 'fax', 'postaladdress', 'street', 'postalcode', 'l', 'state', 'organizationalunit', 'organization', 'manager', 'secretary');
-$update_items_macros = array('fullname' => '%firstname% %lastname%');
+# the full name goes to displayName: cn is the entry's naming attribute (cn=first.last on some directories) and must not be rewritten
+$update_items_macros = array('displayname' => '%firstname% %lastname%');
 
 $use_rename = true;
 $rename_items = array('identifier');

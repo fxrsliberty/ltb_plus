@@ -71,6 +71,15 @@ $Q -b "$D" -s base jpegPhoto | grep -q "^jpegPhoto::" && t "photo removed" no ||
 ARGS=(); while IFS= read -r l; do ARGS+=(-F "$l"); done < <(formargs title0="Should not save" token=wrong)
 curl -sk $R -c $C -b $C -o /dev/null "https://$H/servicedesk/index.php?page=update" "${ARGS[@]}"
 $Q -b "$D" -s base title | grep -q "Should not save" && t "wrong token refused" no || t "wrong form token: nothing saved" ok
+# a person named cn=first.last (like the directory server): the form must not rewrite cn (the naming attribute), the full name goes to displayName
+N="cn=dave.test,ou=users,$B"
+printf 'dn: %s\nchangetype: add\nobjectClass: inetOrgPerson\ncn: dave.test\nsn: Test\ngivenName: Dave\ndisplayName: Dave Test\n' "$N" | $M >/dev/null 2>&1
+g "page=update&dn=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$N")"
+ARGS=(); while IFS= read -r l; do ARGS+=(-F "$l"); done < <(formargs title0="Tester" firstname0="David")
+curl -sk $R -c $C -b $C -o /dev/null "https://$H/servicedesk/index.php?page=update" "${ARGS[@]}"
+$Q -b "$N" -s base title | grep -qx "title: Tester" && t "edit of a cn=first.last person saves (cn is the naming attribute)" ok || t "save cn=first.last person" no "$($Q -b "$N" -s base title)"
+$Q -b "$N" -s base cn displayName | tr '\n' ' ' | grep -q "cn: dave.test" && $Q -b "$N" -s base displayName | grep -qx "displayName: David Test" && t "cn kept, displayName follows the name (David Test)" ok || t "cn/displayName" no "$($Q -b "$N" -s base cn displayName | tr '\n' ' ')"
+ldapdelete -Q -Y EXTERNAL -H ldapi:/// "$N" 2>/dev/null
 # group
 g "page=updategroup&dn=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$G")"
 grep -qE 'name="name"[^>]*value="printers"[^>]*readonly|value="printers" readonly' $O && grep -q 'id="edit_posix"' $O && grep -q 'id="edit_members"' $O && ! grep -q 'id="create_type"' $O && t "group edit: same layout, name read-only, group number, members link" ok || t "group edit page" no
