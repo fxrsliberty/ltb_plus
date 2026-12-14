@@ -36,4 +36,22 @@ rm -f $W/b; login $W/b bob "$PB"
 g $W/b "page=welcome"; grep -q 'page=directorytree' $W/o && t "bob now has the Directory Tree" ok || t "bob granted" no "$(grep -oE 'page=[a-z]+' $W/o | sort -u | tr '\n' ' ')"
 g $W/b "page=settings"; grep -q 'role="switch"' $W/o && t "bob still has no Settings" no || t "bob still has no Settings" ok
 g $W/a "page=welcome"; grep -q 'page=create"' $W/o && t "alice keeps Create entry" ok || t "alice create" no
+# t317: Lock account follows its role on the server too (the page and the POST), not only in the menu
+CU="uid=carol,ou=users,$B"; locked(){ $Q -b "$CU" -s base pwdAccountLockedTime | grep -q pwdAccountLockedTime; }
+unlockc(){ printf 'dn: %s\nchangetype: modify\ndelete: pwdAccountLockedTime\n' "$CU" | $M >/dev/null 2>&1; }
+python3 - $F <<'PY3'
+import json,sys
+d=json.load(open(sys.argv[1])); d.setdefault("_roles",{})["use_lockaccount"]="admin"; json.dump(d,open(sys.argv[1],"w"))
+PY3
+chown www-data:www-data $F; rm -f $W/b; login $W/b bob "$PB"; unlockc
+post(){ curl -sk $R -c $1 -b $1 -o /dev/null -w '%{redirect_url}' "https://$H/servicedesk/index.php?page=lockaccount" --data-urlencode "dn=$CU"; }
+g $W/b "page=welcome"; grep -q 'page=create"' $W/o && t "bob is signed in" ok || t "bob signed in" no "$(grep -oE 'page=[a-z]+|<title>[^<]*' $W/o | sort -u | tr '\n' ' ')"
+post $W/b >/dev/null; locked && t "Lock admins only: bob's POST still locked carol" no || t "Lock admins only: bob's POST refused on the server" ok
+post $W/a >/dev/null; locked && t "Lock admins only: alice can lock carol" ok || t "alice lock" no; unlockc
+python3 - $F <<'PY3'
+import json,sys
+d=json.load(open(sys.argv[1])); d["_roles"]["use_lockaccount"]="all"; json.dump(d,open(sys.argv[1],"w"))
+PY3
+chown www-data:www-data $F
+u=$(post $W/b); locked && t "Lock opened to operators: bob can lock carol" ok || t "bob lock when allowed" no "$u $(cat $F)"; unlockc
 echo "RESULT: $pass passed, $fail failed"

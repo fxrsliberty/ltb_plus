@@ -92,6 +92,11 @@ if (!$use_groupmembership) {
                     $audit_action = "removeuserfromgroup";
                 }
 
+                # audit comment: which group, and why a change failed (the LDAP error is read here, before the memberUid step can overwrite it)
+                $audit_group = preg_replace('/^cn=([^,]+),.*$/i', '$1', (string) $dn);
+                $audit_comment = ($checked == "true" ? "add to" : "remove from") . " group " . $audit_group;
+                if (!$group_modify) { $audit_comment .= ": " . (isset($data["error"]) ? $data["error"] : ldap_error($ldap)); }
+
                 # Linux group with member DNs: keep memberUid in step (older clients read usernames)
                 if ($group_modify and strcasecmp($gattr, "member") === 0 and group_is_posix_with_members($ldap, $dn)) {
                     $uid = group_member_value($ldap, "memberUid", $userdn, $attributes_map['identifier']['attribute'] ?? 'uid');
@@ -122,7 +127,7 @@ if (!$use_groupmembership) {
             }
 
             if ($audit_log_file) {
-                auditlog($audit_log_file, $userdn, $audit_admin, $audit_action, $result, $comment);
+                auditlog($audit_log_file, $userdn, $audit_admin, $audit_action, $result, $audit_comment ?? ($comment ?? ""));
             }
         }
     } else {

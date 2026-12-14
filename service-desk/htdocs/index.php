@@ -449,6 +449,7 @@ if ( $page === "checkpassword" and !$use_checkpassword ) { $page = "welcome"; }
 if ( $page === "resetpassword" and !$use_resetpassword ) { $page = "welcome"; }
 if ( $page === "unlockaccount" and !$use_unlockaccount ) { $page = "welcome"; }
 if ( $page === "enableaccount" and !$use_enableaccount ) { $page = "welcome"; }
+if ( $page === "lockaccount" and !$use_lockaccount ) { $page = "welcome"; }
 if ( $page === "searchall" and !$use_searchall ) { $page = "welcome"; }
 if ( $page === "searchlocked" and !$use_searchlocked ) { $page = "welcome"; }
 if ( $page === "searchdisabled" and !$use_searchdisabled ) { $page = "welcome"; }

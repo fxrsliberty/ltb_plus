@@ -26,6 +26,11 @@ if (isset($_POST["comment"]) and $_POST["comment"]) {
     $comment = $_POST["comment"];
 }
 
+# switched off (Settings page, or "admins only" for a non-administrator): refused here, not only hidden
+if (!$use_lockaccount) {
+    $result = "actionforbidden";
+}
+
 if ($result === "") {
 
     require_once("../conf/config.inc.php");
