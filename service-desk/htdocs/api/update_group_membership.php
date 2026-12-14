@@ -26,6 +26,11 @@ if (!$use_groupmembership) {
         if ( !$user_dn_match or !$group_dn_match ) {
             $data["error"] = "noentriesfound";
             error_log("LDAP - $dn or $userdn not found using the configured search settings, reject request");
+        } elseif (!($is_admin ?? false) and in_array(strtolower(trim($dn)), array_map(function ($g) { return strtolower(trim($g)); }, array_filter(array($admin_group ?? "", $settings_group ?? ""))), true)) {
+            # who may administer Service Desk is decided by administrators only: refused on the server for operators
+            $data["error"] = "actionforbidden";
+            error_log("Group $dn is the administrators group: change for $userdn refused (not an administrator)");
+            if ($audit_log_file) { auditlog($audit_log_file, $userdn, $audit_admin, ($checked == "true" ? "addusertogroup" : "removeuserfromgroup"), "actionforbidden", ($checked == "true" ? "add to" : "remove from") . " group " . preg_replace('/^cn=([^,]+),.*$/i', '$1', (string) $dn) . ": administrators only"); }
         } else {
 
             $group_modify = false;

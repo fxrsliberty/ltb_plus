@@ -86,7 +86,8 @@ $smarty->assign("members_count", $members_count);
 $smarty->assign("members_truncated", $members_truncated);
 $smarty->assign("group_members_display_limit", $group_members_display_limit);
 $smarty->assign("is_addonly", $is_addonly);
-$smarty->assign("can_edit_members", $use_groupmembership);
+$admins_only_group = in_array(strtolower(trim($dn)), array_map(function ($g) { return strtolower(trim($g)); }, array_filter(array($admin_group ?? "", $settings_group ?? ""))), true);
+$smarty->assign("can_edit_members", $use_groupmembership and !($admins_only_group and !($is_admin ?? false)));
 $smarty->assign("groupresult", preg_match("/^\\w+$/", $_GET["groupresult"] ?? "") ? $_GET["groupresult"] : "");
 
 ?>
