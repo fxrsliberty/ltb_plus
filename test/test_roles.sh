@@ -54,4 +54,18 @@ d=json.load(open(sys.argv[1])); d["_roles"]["use_lockaccount"]="all"; json.dump(
 PY3
 chown www-data:www-data $F
 u=$(post $W/b); locked && t "Lock opened to operators: bob can lock carol" ok || t "bob lock when allowed" no "$u $(cat $F)"; unlockc
+# t393: the administrators group itself is changed by administrators only, on the server (the API), whatever the role settings say
+AG=$(php -r 'include "/opt/ltb-toolbox/service-desk/conf/config.inc.php"; echo $admin_group;')
+python3 - $F <<'PY3'
+import json,sys
+d=json.load(open(sys.argv[1])); d["_roles"]["use_groupmembership"]="all"; json.dump(d,open(sys.argv[1],"w"))
+PY3
+chown www-data:www-data $F; rm -f $W/b; login $W/b bob "$PB"; g $W/b "page=welcome"
+ismem(){ $Q -b "$AG" -s base member | grep -qi "^member: $CU\$"; }
+gm(){ curl -sk $R -c $1 -b $1 -o $W/o "https://$H/servicedesk/index.php" --data-urlencode apiendpoint=update_group_membership --data-urlencode "userdn=$CU" --data-urlencode "dn=$AG" --data-urlencode "checked=$2"; }
+gm $W/b true; ismem && t "admins group: bob (operator) added carol despite use_groupmembership=all" no || t "admins group: bob's add refused on the server" ok
+gm $W/b true; grep -q '"error":"actionforbidden"' $W/o && t "admins group: refusal is actionforbidden" ok || t "refusal text" no "$(head -c 200 $W/o)"
+gm $W/a true; ismem && t "admins group: alice (admin) can add carol" ok || t "alice add to admins group" no "$(head -c 200 $W/o)"
+gm $W/b false; ismem && t "admins group: bob cannot remove carol" ok || t "bob removed carol from the admins group" no
+gm $W/a false; ismem && t "admins group: alice remove" no || t "admins group: alice can remove carol" ok
 echo "RESULT: $pass passed, $fail failed"
