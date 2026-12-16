@@ -276,7 +276,32 @@ fi
 step "password policy"
 # new passwords are stored as ARGON2 hashes (slapd's argon2 module); existing hashes (SSHA ...) keep working
 # and are replaced as people change their passwords. Only for a directory on this machine.
-if ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b cn=config -s base dn >/dev/null 2>&1 && [ -f /usr/lib/ldap/argon2.so ]; then
+ARGON2_SO=/usr/lib/ldap/argon2.so
+if ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b cn=config -s base dn >/dev/null 2>&1 && [ ! -e "$ARGON2_SO" ]; then
+  # slapd's own package ships the module; when it is not in place (a broken or partial slapd install) warn, try to
+  # put it in place (a versioned argon2.so.* already on disk -> symlink; otherwise unpack just that file from the
+  # slapd package, no maintainer scripts, no restart), and only then pause the run.
+  echo "   WARNING: slapd's argon2 module ($ARGON2_SO) is missing -- trying to put it in place"
+  av=$(ls /usr/lib/ldap/argon2.so.* 2>/dev/null | sort -V | tail -1 || true)
+  if [ -n "$av" ]; then
+    ln -sf "$(basename "$av")" "$ARGON2_SO" && echo "   linked $ARGON2_SO -> $(basename "$av")"
+  else
+    ad=$(mktemp -d); sv=$(dpkg-query -W -f='${Version}' slapd 2>/dev/null || true)
+    ( cd "$ad" && apt-get download -qq "slapd${sv:+=$sv}" >/dev/null 2>&1 && dpkg-deb --fsys-tarfile ./slapd_*.deb 2>/dev/null \
+        | tar -x --wildcards -C "$ad" './usr/lib/ldap/argon2.so*' 2>/dev/null ) || true
+    if ls "$ad"/usr/lib/ldap/argon2.so* >/dev/null 2>&1; then cp -a "$ad"/usr/lib/ldap/argon2.so* /usr/lib/ldap/ && echo "   argon2 module restored from the slapd package"; fi
+    rm -rf "$ad"
+  fi
+  if [ ! -e "$ARGON2_SO" ]; then
+    echo "   WARNING: could not put $ARGON2_SO in place (try: apt-get install --reinstall slapd). Without it new passwords keep the current hash,"
+    echo "            and a copy of a directory whose users have {ARGON2} hashes will not verify their passwords."
+    if [ -r /dev/tty ] && [ -t 1 ]; then
+      read -rp "   Continue without ARGON2? [y/N] " ans < /dev/tty
+      [[ "$ans" =~ ^[Yy] ]] || { echo "   stopped: put $ARGON2_SO in place and run the installer again"; exit 1; }
+    fi
+  fi
+fi
+if ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b cn=config -s base dn >/dev/null 2>&1 && [ -f "$ARGON2_SO" ]; then
   LQ0="ldapsearch -Q -LLL -o ldif-wrap=no -Y EXTERNAL -H ldapi:///"; LM0="ldapmodify -Q -Y EXTERNAL -H ldapi:///"
   if ! $LQ0 -b cn=config "(objectClass=olcModuleList)" olcModuleLoad | grep -qE '^olcModuleLoad: (\{[0-9]+\})?argon2(\.la|\.so)?$'; then
     MODL=$($LQ0 -b cn=config "(objectClass=olcModuleList)" dn | sed -n 's/^dn: //p' | head -1)
@@ -1324,4 +1349,9 @@ else
   rm -f /var/lib/ltb-toolbox/setup.json /etc/ltb-toolbox/setup-code    # setup closed: an administrator exists
   echo "   administrators: $(q -b "$ADMIN_GROUP" -s base member | grep -vix "member: ${PLACEHOLDER:-(none)}" | sed -n 's/^member: [A-Za-z]*=\([^,]*\),.*/\1/p' | tr '\n' ' ')"
 fi
+echo "   addresses (landing page lists them too):"
+printf "     %-38s %s\n" "https://$SERVER_NAME/" "LDAP ToolBox landing page" \
+  "https://$SERVER_NAME/servicedesk/" "Service Desk (administrators and operators)" \
+  "https://$SERVER_NAME/directory/" "White Pages (people directory)" \
+  "https://$SERVER_NAME/password/" "Self Service Password (open to everyone)"
 echo "done: https://$SERVER_NAME/"

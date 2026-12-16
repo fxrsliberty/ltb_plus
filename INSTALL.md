@@ -83,6 +83,17 @@ Open `https://<server name>/`. That's the LDAP ToolBox landing page. Sign in as 
 administrator. Administrators also get a Settings page in Service Desk. Self Service Password stays open to
 everyone, so people can reset a forgotten password.
 
+The applications live at these addresses on the same site:
+
+| Address | Application |
+|---|---|
+| `https://<server name>/` | landing page |
+| `https://<server name>/servicedesk/` | Service Desk (administrators and operators) |
+| `https://<server name>/directory/` | White Pages, the people directory |
+| `https://<server name>/password/` | Self Service Password |
+
+The installer prints the same list when it finishes.
+
 If you left out `--first-admin`, the installer offers a one-time setup page instead. You can also run
 `ltb-toolbox-admin` as root later.
 
