@@ -8,7 +8,7 @@ cp -p $SF /root/tmp/settings.json.themes 2>/dev/null
 W=$(mktemp -d); C=$W/c; O=$W/o
 trap 'cp -p /root/tmp/settings.json.themes '$SF' 2>/dev/null; printf "dn: uid=alice,ou=users,%s\nchangetype: modify\ndelete: userPassword\n" '$B' | '"$M"' >/dev/null 2>&1; rm -rf $W' EXIT
 printf 'dn: uid=alice,ou=users,%s\nchangetype: modify\nreplace: userPassword\nuserPassword: %s\n' $B "$(slappasswd -s "$P")" | $M >/dev/null
-[ -r /var/www/ltb-toolbox/themes/green/theme.css ] && [ -r /var/www/ltb-toolbox/themes/blue/theme.css ] && t "kit themes green and blue installed" ok || t "themes installed" no
+for th in green blue red grey orange; do [ -r /var/www/ltb-toolbox/themes/$th/theme.css ] || { miss=1; }; done; [ -z "${miss:-}" ] && t "kit themes green blue red grey orange installed" ok || t "themes installed" no
 css(){ curl -sk $R "https://$H/theme/theme.css"; }
 curl -sk $R -o /dev/null -w '%{content_type}' "https://$H/theme/theme.css" | grep -q "text/css" && t "/theme/theme.css is CSS" ok || t "content type" no
 for f in / /sso/login.html; do curl -sk $R "https://$H$f" | grep -q 'href="/theme/theme.css"' && t "$f links the theme" ok || t "$f link" no; done

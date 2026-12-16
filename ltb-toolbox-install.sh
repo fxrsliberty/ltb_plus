@@ -57,7 +57,7 @@
 #                          directory's own certificate is not touched by these
 #     --theme NAME|DIR     color theme in use (every kit theme is installed; Service Desk Settings picks
 #                          among them): a folder with a theme.css (NAME = a folder under
-#                          themes/ in this kit: green (the applications' own look, default) or blue)
+#                          themes/ in this kit: green (the applications' own look, default), blue, red, grey or orange)
 set -euo pipefail
 
 FIRST_ADMIN=""; FIRST_ADMIN_PW_FILE=""; SD_FORK=""; UPGRADE_SCHEMA=ask
